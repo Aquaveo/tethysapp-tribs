@@ -21,13 +21,15 @@ jest.mock("hooks/useLayerValues", () => ({
   default: (url) => (url ? mockLayerValues : null),
 }));
 
-function renderCard({ dataset, colorRamps = {}, meshClockTime = null, selectedCZMLPoint = null, ...props }) {
+function renderCard({
+  dataset, colorRamps = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null, ...props
+}) {
   const setColorRamp = jest.fn();
   const setCZMLLayer = jest.fn();
   const setActiveTimeSeries = jest.fn();
   const onColorRampChange = jest.fn();
   const utils = render(
-    <GraphicsWindowVisualsContext.Provider value={{ colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, setCZMLLayer, setActiveTimeSeries }}>
+    <GraphicsWindowVisualsContext.Provider value={{ colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, pinnedCell, setCZMLLayer, setActiveTimeSeries }}>
       <LegendCard dataset={dataset} onColorRampChange={onColorRampChange} {...props} />
     </GraphicsWindowVisualsContext.Provider>
   );
@@ -65,6 +67,27 @@ it("draws its own legend for the ramp saved on the dataset, over the variable's 
     "1.50", "2.00", "2.50", "3.00", "3.50",
   ]);
   expect(screen.getByText("Viridis")).toBeInTheDocument();
+});
+
+it("points out the value of the cell pinned on the map, on the bar and in words", () => {
+  const dataset = { ...makeTimeSeriesMesh(), attributes: { color_ramp: "viridis" } };
+  const variable = dataset.viz.variables[1]; // Nwt: 1.5 .. 3.5
+  renderCard({ dataset, uniqueId: "Nwt", variable, pinnedCell: { datasetId: dataset.id, cell: 7, value: 2.5 } });
+  expect(screen.getByTestId("gltf-legend-marker")).toHaveAttribute("data-x", "160"); // half way along the bar
+  expect(screen.getByTestId("legend-marked-value")).toHaveTextContent("Selected cell: 2.50");
+});
+
+it("points nothing out for a cell pinned on another layer, or one without a value", () => {
+  const dataset = { ...makeTimeSeriesMesh(), attributes: { color_ramp: "viridis" } };
+  const variable = dataset.viz.variables[1];
+  const { unmount } = renderCard({
+    dataset, uniqueId: "Nwt", variable, pinnedCell: { datasetId: "another-dataset", cell: 7, value: 2.5 },
+  });
+  expect(screen.queryByTestId("legend-marked-value")).not.toBeInTheDocument();
+  unmount();
+  renderCard({ dataset, uniqueId: "Nwt", variable, pinnedCell: { datasetId: dataset.id, cell: 7, value: null } });
+  expect(screen.queryByTestId("gltf-legend-marker")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("legend-marked-value")).not.toBeInTheDocument();
 });
 
 it("lets the ramp chosen in this session override the saved one, and copes with datasets without a range", () => {

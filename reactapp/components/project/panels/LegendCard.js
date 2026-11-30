@@ -12,6 +12,7 @@ import { DATASET_VIZ_TYPES } from "constants/GraphicsWindowConstants";
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
 import useLayerValues from "hooks/useLayerValues";
 import { DEFAULT_RAMP, isDefaultRamp, rampOptions, rampStops, resolveRampName } from "lib/colorRamps";
+import { formatValue } from "lib/formatValue";
 import { featureValue, findValueVariable, hasValues, rowIndexForTime, rowTime } from "lib/layerValues";
 import { formatTimestepTime, isTimeDynamic, makeActiveTimeSeries } from "lib/meshTimeSeries";
 import { describeLayer, groupByTier, isLayerOf, variableLabel, variableUnits } from "lib/outputVariables";
@@ -38,11 +39,6 @@ RampOptionLabel.propTypes = {
   label: PropTypes.string.isRequired,
 };
 
-/** A value as the legend's own labels write it, with more digits for a small one that would read as 0.00. */
-const formatMarkedValue = (value) => (
-  value !== 0 && Math.abs(value) < 0.01 ? value.toPrecision(2) : value.toFixed(2)
-);
-
 /**
  * One layer's legend in the global Legends panel: a collapsible card headed by the realization (if any) and the
  * dataset name, with the variable, the color scale (a ramp selector and browser-drawn scale for glTF meshes and
@@ -60,7 +56,7 @@ const LegendCard = ({
 }) => {
   const TETHYS_MEDIA_URL = process.env.TETHYS_MEDIA_URL;
   const {
-    colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, setCZMLLayer, setActiveTimeSeries,
+    colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, setCZMLLayer, setActiveTimeSeries, pinnedCell,
   } = useContext(GraphicsWindowVisualsContext);
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = `legend-card-body-${useId().replace(/:/g, "")}`;
@@ -83,7 +79,11 @@ const LegendCard = ({
   const valueTime = layerValues ? rowTime(layerValues, valueRow) : null;
   // The value pointed out on the legend: that of the selected feature in the row shown.
   const markedFeature = selectedCZMLPoint;
-  const markedValue = layerValues ? featureValue(layerValues, markedFeature, valueRow) : null;
+  // On a glTF mesh it is the value of the cell pinned on the map (see CellProbe), which has no feature id.
+  const pinnedCellValue = isGltf && pinnedCell?.datasetId === dataset.id && typeof pinnedCell.value === "number"
+    ? pinnedCell.value
+    : null;
+  const markedValue = layerValues ? featureValue(layerValues, markedFeature, valueRow) : pinnedCellValue;
   // Every other feature of the layer (nodes, outlets, or the basin while it is not selected) gets a tick at its
   // value, so the legend shows where they all are in the range at the time shown.
   const otherValues = layerValues
@@ -249,7 +249,7 @@ const LegendCard = ({
             )}
             {markedValue !== null && (
               <div data-testid="legend-marked-value" style={{ fontSize: "0.85em", marginTop: "0.25rem" }}>
-                Selected feature: {formatMarkedValue(markedValue)}
+                {isGltf ? "Selected cell" : "Selected feature"}: {formatValue(markedValue)}
                 {unitsText ? ` ${unitsText}` : ""}
               </div>
             )}

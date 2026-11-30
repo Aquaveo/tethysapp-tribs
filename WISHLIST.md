@@ -24,6 +24,18 @@ Follow-ups that were noted but deliberately deferred. Newest at the bottom.
 - **Reduce glTF size further.** Voronoi rendering duplicates vertices per cell, so files are ~3.5x the old TIN
   files (7.4 MB per variable per time step on examplebasin). Dropping the NORMAL attribute or quantizing texture
   coordinates would cut this; one file per variable per time step is also worth revisiting.
+- **Cell value readout follow-ups** (hover and click on mesh layers landed 2026-11-30: `CellProbe.js`,
+  `lib/meshCells.js`, values read back from the `.glb` on screen).
+  - *Node ID in the readout.* The mesh file does not say which tRIBS node a cell belongs to; the adapter would have
+    to write it (a sidecar with one id per cell, or a vertex attribute).
+  - *Time series plot of a clicked cell.* Needs the cell's series from the adapter (the browser only has the time
+    step on screen).
+  - *Exact file values.* The readout is the normalized value in the file scaled back to the variable's range, good
+    to about six digits of that range. Raw values would need the sidecar above.
+  - *Marker on the default-ramp legend.* With the default ramp the legend is the image written with the files, so
+    the selected cell's value is only written under it, not marked on the bar.
+  - *Faster hit test for very large meshes.* Every triangle is tested against the ray (fine at tens of thousands of
+    cells); a grid over the triangles would keep hover smooth on meshes of several hundred thousand triangles.
 - **Cell edges in the app.** The debugging viewer draws cell outlines; the app could ship a LINES primitive (or a
   second glTF) so outlines can be toggled in Cesium.
 - **Mesh time series follow-ups** (the clock-driven animation itself landed 2026-10-08: `viz.variables` from the
