@@ -63,6 +63,8 @@ const GraphicsWindowVisualsContext = createContext({
   setCZMLLayer: () => {},
   selectedCZMLPoint: null,
   setSelectedCZMLPoint: () => {},
+  pinnedCell: null,
+  setPinnedCell: () => {},
   startDates: [],
   setStartDates: () => {},
   activeTimeSeries: null,
@@ -298,6 +300,9 @@ const AppContextProvider = ({ children }) => {
   const [zoomToExtent, setZoomToExtent] = useState(null);
   const [visibleCZMLObject, setVisibleCZMLObject] = useState({});
   const [selectedCZMLPoint, setSelectedCZMLPoint] = useState(null);
+  // The cell of a glTF mesh layer pinned by a click on the map, with its value at the time shown:
+  // { datasetId, cell, value, url } (see components/graphics-window/CellProbe; url is the file the value is from)
+  const [pinnedCell, setPinnedCell] = useState(null);
   const [startDates, setStartDates] = useState([]);
   // The glTF mesh variable that currently drives the Cesium clock (see lib/meshTimeSeries makeActiveTimeSeries),
   // and the clock time (ms since epoch, UTC) the mesh layers render; written by MeshClock when the time step changes.
@@ -371,6 +376,8 @@ const AppContextProvider = ({ children }) => {
     setCZMLLayer,
     selectedCZMLPoint,
     setSelectedCZMLPoint,
+    pinnedCell,
+    setPinnedCell,
     startDates,
     setStartDates,
     activeTimeSeries,
