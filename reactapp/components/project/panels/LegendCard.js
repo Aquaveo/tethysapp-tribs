@@ -1,6 +1,7 @@
 import PropTypes from "prop-types";
-import { useContext, useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useRef, useState } from "react";
 import Collapse from "react-bootstrap/Collapse";
+import Form from "react-bootstrap/Form";
 import { BsChevronDown, BsChevronRight } from "react-icons/bs";
 import Select from "react-select";
 
@@ -12,6 +13,7 @@ import { DATASET_VIZ_TYPES } from "constants/GraphicsWindowConstants";
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
 import useLayerValues from "hooks/useLayerValues";
 import { DEFAULT_RAMP, isDefaultRamp, rampOptions, rampStops, resolveRampName } from "lib/colorRamps";
+import { MAX_SCALE, MIN_SCALE, resolveColumns, SCALE_STEP, supportsColumns } from "lib/columns";
 import { formatValue } from "lib/formatValue";
 import { featureValue, findValueVariable, hasValues, rowIndexForTime, rowTime } from "lib/layerValues";
 import { formatTimestepTime, isTimeDynamic, makeActiveTimeSeries } from "lib/meshTimeSeries";
@@ -52,11 +54,13 @@ const LegendCard = ({
   variable,
   realizationName,
   onColorRampChange,
+  onColumnsChange,
   defaultOpen = true,
 }) => {
   const TETHYS_MEDIA_URL = process.env.TETHYS_MEDIA_URL;
   const {
     colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, setCZMLLayer, setActiveTimeSeries, pinnedCell,
+    columns, setColumns,
   } = useContext(GraphicsWindowVisualsContext);
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = `legend-card-body-${useId().replace(/:/g, "")}`;
@@ -118,6 +122,29 @@ const LegendCard = ({
   const handleRampChange = (option) => {
     setColorRamp?.(dataset.id, option.value); // applied to the mesh right away
     onColorRampChange?.(option.value); // saved on the dataset
+  };
+
+  // Node output can stand its values up as 3D columns (see components/graphics-window/NodeColumns)
+  const hasColumns = supportsColumns(dataset);
+  const columnSetting = resolveColumns(dataset, columns);
+
+  // Applied to the map right away; saved on the dataset unless told not to (while the slider is dragged)
+  const changeColumns = (change, { save = true } = {}) => {
+    const setting = { ...columnSetting, ...change };
+    setColumns?.(dataset.id, setting);
+    if (save) {
+      savedScaleRef.current = setting.scale;
+      onColumnsChange?.(setting);
+    }
+  };
+
+  // The slider moves the columns as it is dragged; its scale is saved once, when it is let go (or left), and only
+  // if it is not the scale already saved.
+  const savedScaleRef = useRef(columnSetting.scale);
+  const saveScale = () => {
+    if (columnSetting.scale === savedScaleRef.current) return;
+    savedScaleRef.current = columnSetting.scale;
+    onColumnsChange?.(columnSetting);
   };
 
   // legendUrls (e.g. the legend of the current time step of a glTF mesh variable) overrides the lookup by name
@@ -253,6 +280,38 @@ const LegendCard = ({
                 {unitsText ? ` ${unitsText}` : ""}
               </div>
             )}
+            {hasColumns && (
+              <div className="mt-2" data-testid="legend-columns">
+                <Form.Check
+                  type="switch"
+                  id={`columns-${dataset.id}`}
+                  label="3D columns"
+                  checked={columnSetting.enabled}
+                  onChange={(event) => changeColumns({ enabled: event.target.checked })}
+                  style={{ fontSize: "0.85em" }}
+                />
+                {columnSetting.enabled && (
+                  <>
+                    <label htmlFor={`columns-scale-${dataset.id}`} style={{ fontSize: "0.85em" }}>
+                      Height scale: {columnSetting.scale}×
+                    </label>
+                    <Form.Range
+                      id={`columns-scale-${dataset.id}`}
+                      min={MIN_SCALE}
+                      max={MAX_SCALE}
+                      step={SCALE_STEP}
+                      value={columnSetting.scale}
+                      // the columns follow the slider; the scale is saved when it is let go
+                      onChange={(event) => changeColumns({ scale: Number(event.target.value) }, { save: false })}
+                      onPointerUp={saveScale}
+                      onPointerCancel={saveScale}
+                      onKeyUp={saveScale}
+                      onBlur={saveScale}
+                    />
+                  </>
+                )}
+              </div>
+            )}
             {subtitleText && (
               <div data-testid="legend-subtitle" style={{ fontSize: "0.85em", color: "#555", marginTop: "0.5rem" }}>
                 {subtitleText} UTC
@@ -280,6 +339,7 @@ LegendCard.propTypes = {
     max: PropTypes.number,
   }),
   onColorRampChange: PropTypes.func,
+  onColumnsChange: PropTypes.func, // saves the 3D column setting of node output: ({ enabled, scale }) => {}
   defaultOpen: PropTypes.bool,
 };
 

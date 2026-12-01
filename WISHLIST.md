@@ -24,6 +24,13 @@ Follow-ups that were noted but deliberately deferred. Newest at the bottom.
 - **Reduce glTF size further.** Voronoi rendering duplicates vertices per cell, so files are ~3.5x the old TIN
   files (7.4 MB per variable per time step on examplebasin). Dropping the NORMAL attribute or quantizing texture
   coordinates would cut this; one file per variable per time step is also worth revisiting.
+- **Convert mesh coordinates without a datum grid when the grid cannot be had.** For a mesh in a NAD83 projection
+  (e.g. EPSG:26913) PROJ wants a datum grid file, which it downloads when `PROJ_NETWORK=ON` (the conda environment
+  sets it). When the download fails the conversion returns infinity: `tRIBSMeshViz._compute_centers` and
+  `_compute_model_bounds` (`tribs_adapter/io/tribs_mesh.py`) then raise "Projection Error", the basin surface is
+  skipped with a warning, and the TIN and gridded layers use the same conversion (what they do then is unchecked).
+  Seen in the adapter's CI on 2026-12-01 (two basin surface tests, since given EPSG:32613). Retry without the grid
+  when the result is infinite (about 0.1 m off on salas), or build the transformer with the network off.
 - **Cell value readout follow-ups** (hover and click on mesh layers landed 2026-11-30: `CellProbe.js`,
   `lib/meshCells.js`, values read back from the `.glb` on screen).
   - *Node ID in the readout.* The mesh file does not say which tRIBS node a cell belongs to; the adapter would have
@@ -105,6 +112,26 @@ Follow-ups that were noted but deliberately deferred. Newest at the bottom.
     is bad. Warn once.
   - *`LegendCard.js` is long.* About 145 lines with 7 props, and the legend image callback nests four deep to
     build the url. Split out the ramp selector and the legend images, and extract a `legendImageUrl` helper.
+
+## Node output 3D columns
+
+Landed 2026-12-01 (FHMB III 1.1-3 feedback from ASU): Node Dynamic output can stand its values up as columns
+(`NodeColumns.js`, `lib/columns.js`; switch and height scale on the legend card, saved as `attributes.columns_3d`).
+Deferred:
+
+- **Stacked soil-profile column.** One column per node split into layers (e.g. unsaturated zone, saturated zone,
+  snow pack) instead of one value. Needs a choice of variables per layer from ASU.
+- **Voronoi-cell footprint.** Extrude the node's own Voronoi cell instead of a round column. The `_voi` file is not
+  attached to node output, and salas cells are about 20 m across, so this only reads when zoomed in.
+- **Keep the tilt when a column is clicked.** Selecting a node opens its plot, which replaces a tilted view by one
+  from overhead (see "Plot opening in a tilted view" below); from overhead the columns are discs. The columns make
+  that entry more worth doing.
+- **Columns for outlet (Qout) output.** Only node output has the switch (`supportsColumns`).
+- **Column radius on screen.** The radius is fixed in meters (a share of the spread of the nodes, capped by the
+  spacing between them), so columns are thin when the whole basin is in view. A radius that follows the zoom would
+  need the columns resized as the camera moves.
+- **Columns in the 2D and Columbus views.** They are hidden there: a primitive cannot be placed with a matrix
+  outside the 3D view.
 
 ## Hidden output datasets and plot selection
 
