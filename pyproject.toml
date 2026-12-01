@@ -16,7 +16,7 @@ dependencies = [
     "bokeh_django",
     # panel (installed from the conda lock, so invisible to pdm) requires bokeh<3.10
     "bokeh<3.10",
-    "tribs-adapter @ git+https://github.com/Aquaveo/tribs-adapter.git@v0.3.5",
+    "tribs-adapter @ git+https://github.com/Aquaveo/tribs-adapter.git@v0.3.6",
 ]
 requires-python = ">=3.13"
 readme = "README.md"
