@@ -73,6 +73,8 @@ const GraphicsWindowVisualsContext = createContext({
   setMeshClockTime: () => {},
   colorRamps: {},
   setColorRamp: () => {},
+  columns: {},
+  setColumns: () => {},
 });
 
 const SidePanelContext = createContext({
@@ -311,6 +313,9 @@ const AppContextProvider = ({ children }) => {
   // Color ramp chosen for a glTF mesh dataset in this session ({datasetId: ramp name}, see lib/colorRamps). It
   // applies immediately; the choice is also saved on the dataset (attributes.color_ramp) for later sessions.
   const [colorRamps, setColorRamps] = useState({});
+  // 3D column setting made for a node output dataset in this session ({datasetId: {enabled, scale}}, see
+  // lib/columns). Like the ramp it applies immediately and is also saved on the dataset (attributes.columns_3d).
+  const [columns, setAllColumns] = useState({});
 
   const setFramedObject = (extent, key) => {
     setNewFramedObject((prevObjects) => ({...prevObjects, [key]: extent}))
@@ -362,6 +367,10 @@ const AppContextProvider = ({ children }) => {
     setColorRamps((prevRamps) => ({ ...prevRamps, [datasetID]: rampName }));
   };
 
+  const setColumns = (datasetID, setting) => {
+    setAllColumns((prevColumns) => ({ ...prevColumns, [datasetID]: setting }));
+  };
+
   const VisualsContextValue = {
     framedObject,
     setFramedObject,
@@ -386,6 +395,8 @@ const AppContextProvider = ({ children }) => {
     setMeshClockTime,
     colorRamps,
     setColorRamp,
+    columns,
+    setColumns,
   };
 
   const [visibleSidePanel, setVisibleSidePanel] = useState([]);

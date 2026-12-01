@@ -1,5 +1,6 @@
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { select } from "react-select-event";
 
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
@@ -22,18 +23,31 @@ jest.mock("hooks/useLayerValues", () => ({
 }));
 
 function renderCard({
-  dataset, colorRamps = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null, ...props
+  dataset, colorRamps = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null, columns = {},
+  ...props
 }) {
   const setColorRamp = jest.fn();
   const setCZMLLayer = jest.fn();
   const setActiveTimeSeries = jest.fn();
   const onColorRampChange = jest.fn();
+  const setColumns = jest.fn();
+  const onColumnsChange = jest.fn();
   const utils = render(
-    <GraphicsWindowVisualsContext.Provider value={{ colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, pinnedCell, setCZMLLayer, setActiveTimeSeries }}>
-      <LegendCard dataset={dataset} onColorRampChange={onColorRampChange} {...props} />
+    <GraphicsWindowVisualsContext.Provider
+      value={{
+        colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, pinnedCell, setCZMLLayer, setActiveTimeSeries,
+        columns, setColumns,
+      }}
+    >
+      <LegendCard
+        dataset={dataset}
+        onColorRampChange={onColorRampChange}
+        onColumnsChange={onColumnsChange}
+        {...props}
+      />
     </GraphicsWindowVisualsContext.Provider>
   );
-  return { ...utils, setColorRamp, onColorRampChange, setCZMLLayer, setActiveTimeSeries };
+  return { ...utils, setColorRamp, onColorRampChange, setCZMLLayer, setActiveTimeSeries, setColumns, onColumnsChange };
 }
 
 beforeEach(() => {
@@ -354,5 +368,73 @@ describe("picking the variable on the legend", () => {
     renderCard({ dataset, uniqueId: "Nwt_mm" });
     expect(screen.queryByLabelText("Variable")).not.toBeInTheDocument();
     expect(screen.getByTestId("legend-variable")).toHaveTextContent("Nwt");
+  });
+});
+
+describe("3D columns of node output", () => {
+  it("offers the switch for node output only", () => {
+    const { unmount } = renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    expect(screen.getByLabelText("3D columns")).not.toBeChecked();
+    expect(screen.queryByLabelText(/Height scale/)).not.toBeInTheDocument(); // only while the columns are on
+    unmount();
+    renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" }, uniqueId: "Nwt_mm" });
+    expect(screen.queryByLabelText("3D columns")).not.toBeInTheDocument();
+  });
+
+  it("switches the columns on right away and saves it on the dataset", async () => {
+    const dataset = makeValueLayer();
+    const { setColumns, onColumnsChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.click(screen.getByLabelText("3D columns"));
+    expect(setColumns).toHaveBeenCalledWith(dataset.id, { enabled: true, scale: 1 });
+    expect(onColumnsChange).toHaveBeenCalledWith({ enabled: true, scale: 1 });
+  });
+
+  it("shows the setting saved on the dataset, and the one of this session before it", () => {
+    const dataset = { ...makeValueLayer(), attributes: { columns_3d: { enabled: true, scale: 2 } } };
+    const { unmount } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    expect(screen.getByLabelText("3D columns")).toBeChecked();
+    expect(screen.getByLabelText("Height scale: 2×")).toHaveValue("2");
+    unmount();
+    renderCard({ dataset, uniqueId: "Nwt_mm", columns: { [dataset.id]: { enabled: true, scale: 0.5 } } });
+    expect(screen.getByLabelText("Height scale: 0.5×")).toHaveValue("0.5");
+  });
+
+  /** A card whose column setting is kept as the app keeps it, so what is saved can be checked. */
+  function renderStatefulCard(dataset, initial) {
+    const onColumnsChange = jest.fn();
+    const Card = () => {
+      const [columns, setAll] = useState({ [dataset.id]: initial });
+      const setColumns = (id, setting) => setAll((previous) => ({ ...previous, [id]: setting }));
+      return (
+        <GraphicsWindowVisualsContext.Provider value={{ colorRamps: {}, columns, setColumns }}>
+          <LegendCard dataset={dataset} uniqueId="Nwt_mm" onColumnsChange={onColumnsChange} />
+        </GraphicsWindowVisualsContext.Provider>
+      );
+    };
+    render(<Card />);
+    return { onColumnsChange };
+  }
+
+  it("scales the columns while the slider moves and saves the scale once, when it is let go", () => {
+    const { onColumnsChange } = renderStatefulCard(makeValueLayer(), { enabled: true, scale: 1 });
+    fireEvent.change(screen.getByLabelText(/Height scale/), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText(/Height scale/), { target: { value: "3" } });
+    expect(screen.getByLabelText("Height scale: 3×")).toBeInTheDocument();
+    expect(onColumnsChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(screen.getByLabelText(/Height scale/));
+    fireEvent.blur(screen.getByLabelText(/Height scale/));
+    expect(onColumnsChange).toHaveBeenCalledTimes(1);
+    expect(onColumnsChange).toHaveBeenCalledWith({ enabled: true, scale: 3 });
+  });
+
+  it("saves a scale set with the keyboard, and nothing when a key changes nothing", () => {
+    const { onColumnsChange } = renderStatefulCard(makeValueLayer(), { enabled: true, scale: 1 });
+    const slider = screen.getByLabelText(/Height scale/);
+    fireEvent.keyUp(slider, { key: "Tab" });
+    expect(onColumnsChange).not.toHaveBeenCalled();
+    fireEvent.change(slider, { target: { value: "1.25" } });
+    fireEvent.keyUp(slider, { key: "ArrowRight" });
+    expect(onColumnsChange).toHaveBeenCalledTimes(1);
+    expect(onColumnsChange).toHaveBeenCalledWith({ enabled: true, scale: 1.25 });
   });
 });

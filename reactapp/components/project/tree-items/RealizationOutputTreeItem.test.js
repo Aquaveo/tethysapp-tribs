@@ -453,6 +453,11 @@ it("Registers the legend of the selected glTF variable at the current time step,
   registerLegend.mock.calls.at(-1)[1].onColorRampChange("viridis");
   // Only the id and the ramp are sent; the backend merges attributes one key at a time
   expect(updateCallback).toHaveBeenCalledWith({ id: dataset.id, attributes: { color_ramp: "viridis" } });
+  // The 3D column setting of node output is saved the same way
+  registerLegend.mock.calls.at(-1)[1].onColumnsChange({ enabled: true, scale: 2 });
+  expect(updateCallback).toHaveBeenCalledWith({
+    id: dataset.id, attributes: { columns_3d: { enabled: true, scale: 2 } },
+  });
   // (The legend card itself is covered by LegendCard.test.js.)
 });
 
