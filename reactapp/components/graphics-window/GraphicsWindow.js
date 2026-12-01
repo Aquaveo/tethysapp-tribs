@@ -1,5 +1,5 @@
 import PropTypes from "prop-types";
-import { useContext } from "react";
+import { useContext, useMemo } from "react";
 import { Viewer, CameraFlyTo } from "resium";
 import {
   Ion,
@@ -27,6 +27,7 @@ import { isPlotPanelId, plotPanelId, selectionDatasetId } from "constants/PlotCo
 import { isVariablesPanelId, variablesPanelId } from "lib/sidePanels";
 import CompoundWmsLayer from "./CompoundWmsLayers";
 import GltfLayer from "./GltfLayers";
+import CellProbe from "./CellProbe";
 import MeshClock from "./MeshClock";
 import WmsLayer from "./WmsLayers";
 import CzmlLayer from "./CzmlLayers";
@@ -62,6 +63,13 @@ const GraphicsWindow = ({ datasets }) => {
     setSelectedCZMLPoint,
   } = useContext(GraphicsWindowVisualsContext);
   const { showPanel, hideSidePanel, visibleSidePanel } = useContext(SidePanelContext);
+  // The glTF mesh layers, whose cells can be read under the mouse (see CellProbe)
+  const gltfDatasets = useMemo(
+    () => Object.values(datasets ?? {})
+      .flatMap((group) => (group?.name === "Mesh Data" ? group.datasets : group) ?? [])
+      .filter((dataset) => dataset?.viz?.type === DATASET_VIZ_TYPES.GLTF),
+    [datasets]
+  );
 
   Ion.defaultAccessToken = tethysApp.customSettings.Cesium_API_Key.value;
   const terrain_provider = createWorldTerrainAsync({
@@ -96,6 +104,7 @@ const GraphicsWindow = ({ datasets }) => {
       <CustomCamera />
       <MeshClock />
       <SelectionFocus />
+      <CellProbe datasets={gltfDatasets} />
       {zoomToExtent !== null &&
         zoomToExtent === HOME &&
         framedObject?.[zoomToExtent] !== undefined && (
