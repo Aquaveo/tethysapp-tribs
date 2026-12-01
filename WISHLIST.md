@@ -24,6 +24,13 @@ Follow-ups that were noted but deliberately deferred. Newest at the bottom.
 - **Reduce glTF size further.** Voronoi rendering duplicates vertices per cell, so files are ~3.5x the old TIN
   files (7.4 MB per variable per time step on examplebasin). Dropping the NORMAL attribute or quantizing texture
   coordinates would cut this; one file per variable per time step is also worth revisiting.
+- **Convert mesh coordinates without a datum grid when the grid cannot be had.** For a mesh in a NAD83 projection
+  (e.g. EPSG:26913) PROJ wants a datum grid file, which it downloads when `PROJ_NETWORK=ON` (the conda environment
+  sets it). When the download fails the conversion returns infinity: `tRIBSMeshViz._compute_centers` and
+  `_compute_model_bounds` (`tribs_adapter/io/tribs_mesh.py`) then raise "Projection Error", the basin surface is
+  skipped with a warning, and the TIN and gridded layers use the same conversion (what they do then is unchecked).
+  Seen in the adapter's CI on 2026-12-01 (two basin surface tests, since given EPSG:32613). Retry without the grid
+  when the result is infinite (about 0.1 m off on salas), or build the transformer with the network off.
 - **Cell value readout follow-ups** (hover and click on mesh layers landed 2026-11-30: `CellProbe.js`,
   `lib/meshCells.js`, values read back from the `.glb` on screen).
   - *Node ID in the readout.* The mesh file does not say which tRIBS node a cell belongs to; the adapter would have
