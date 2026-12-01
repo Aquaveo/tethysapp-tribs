@@ -43,12 +43,12 @@ function toWindowCoordinates(scene, position) {
 }
 
 /**
- * True when a camera at `destination` would be under the ground or too close to it: less than `MIN_CLEARANCE_M`
- * above the height of the feature at `featurePosition`, or above the terrain under the destination. The terrain
- * height is the globe's best guess (from the tiles it has rendered, often coarse ones away from the view) and may
- * be unknown, so the feature's height is what the check can always rely on.
+ * True when a camera at `destination` is too low: less than `MIN_CLEARANCE_M` above either the height of the
+ * feature at `featurePosition` or the terrain under the destination (or when either position cannot be read). The
+ * terrain height is the globe's best guess (from the tiles it has rendered, often coarse ones away from the view)
+ * and may be unknown, so the feature's height is what the check can always rely on.
  */
-function isBelowGround(scene, destination, featurePosition) {
+function isTooLow(scene, destination, featurePosition) {
   const cartographic = Cartographic.fromCartesian(destination);
   const feature = Cartographic.fromCartesian(featurePosition);
   if (!cartographic || !feature) {
@@ -114,7 +114,7 @@ export function shiftToReveal(viewer, entity, area) {
   // Translating the camera by (entity - target) puts the entity where the target point is now.
   const delta = Cartesian3.subtract(sphere.center, target, new Cartesian3());
   const destination = Cartesian3.add(camera.positionWC, delta, new Cartesian3());
-  if (isBelowGround(scene, destination, sphere.center)) {
+  if (isTooLow(scene, destination, sphere.center)) {
     return false;
   }
   camera.flyTo({
