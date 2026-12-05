@@ -49,32 +49,32 @@ const rangeText = (value) => String(Number(value.toPrecision(6)));
 
 /**
  * An end (the minimum or the maximum) of a layer's color range, typed in. The number is taken when the input is
- * left or Enter is pressed: `onCommit(number)`, or `onCommit(null)` for an emptied input, which gives the end back
- * to the data. `check(number)` returns what is wrong with a number that cannot be used; it is then written under
+ * left or Enter is pressed: `onCommit(number)`, or `onCommit(null)` for an emptied input, which gives a typed end
+ * back to the data. `check(number)` returns what is wrong with a number that cannot be used; it is then written under
  * the input, which goes back to the end in use.
  */
-const RangeInput = ({ id, label, value, check, onCommit }) => {
+const RangeInput = ({ id, label, value, typed, check, onCommit }) => {
   const [text, setText] = useState(rangeText(value));
   const [error, setError] = useState(null);
   // The end changes from outside too: another scale, a reset, the other variable
   useEffect(() => {
     setText(rangeText(value));
+    setError(null);
   }, [value]);
 
   const commit = () => {
     const trimmed = text.trim();
-    if (trimmed === rangeText(value)) {
-      setError(null);
-      return;
-    }
     const number = Number(trimmed);
     const problem = trimmed === "" ? null : Number.isFinite(number) ? check(number) : "Type a number.";
     setError(problem);
-    if (problem) {
-      setText(rangeText(value));
-      return;
+    // The input shows the end in use again, whatever was typed: a taken number comes back as the new end
+    setText(rangeText(value));
+    if (problem) return;
+    if (trimmed === "") {
+      if (typed) onCommit(null);
+    } else if (number !== value) {
+      onCommit(number);
     }
-    onCommit(trimmed === "" ? null : number);
   };
 
   return (
@@ -104,6 +104,7 @@ RangeInput.propTypes = {
   id: PropTypes.string.isRequired,
   label: PropTypes.string.isRequired,
   value: PropTypes.number.isRequired, // the end in use
+  typed: PropTypes.bool.isRequired, // whether it was typed in (else it is the data's)
   check: PropTypes.func.isRequired,
   onCommit: PropTypes.func.isRequired,
 };
@@ -256,6 +257,13 @@ const LegendCard = ({
   const changeScale = (change) => {
     const name = legendVariable.name;
     const setting = changedSetting(colorScaleSetting(dataset, name, colorScales), change);
+    // An end the scale cannot use (it leaves no range, or is not above zero on a log scale) is not kept: it
+    // would come back, unseen, with a later change
+    const used = resolveColorScale(
+      dataset, legendVariable, { [dataset.id]: { [name]: setting } }, smallestPositive(layerValues)
+    );
+    if (!used.minEdited) delete setting.min;
+    if (!used.maxEdited) delete setting.max;
     setColorScale?.(dataset.id, name, setting);
     onColorScalesChange?.({ ...colorScaleSettings(dataset, colorScales), [name]: setting });
   };
@@ -401,6 +409,7 @@ const LegendCard = ({
                     id={`color-scale-min-${dataset.id}`}
                     label="Min"
                     value={scale.min}
+                    typed={scale.minEdited}
                     check={checkMin}
                     onCommit={(min) => changeScale({ min })}
                   />
@@ -408,6 +417,7 @@ const LegendCard = ({
                     id={`color-scale-max-${dataset.id}`}
                     label="Max"
                     value={scale.max}
+                    typed={scale.maxEdited}
                     check={checkMax}
                     onCommit={(max) => changeScale({ max })}
                   />
