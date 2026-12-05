@@ -9,8 +9,8 @@ import { AppContext, GraphicsWindowVisualsContext, SidePanelContext } from "reac
 import newUUID from "lib/uuid";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import PlotlyPanel, {
-  TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, WEBGL_MIN_POINTS, plotAreaLeft, plotTimeBar, plotTimes, reframedLayout,
-  seriesTitles, showLegend, traceType,
+  TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotTimeBar, plotTimes, reframedLayout, seriesTitles,
+  showLegend,
 } from "./PlotlyPanel";
 
 // A plotted graph div as Plotly leaves it: the plot area starts 85px in (a long y-axis title, say)
@@ -450,25 +450,19 @@ describe("PlotlyPanel", () => {
   });
 
   describe("a long series", () => {
-    it("is drawn with WebGL, a short one as SVG", () => {
-      expect(traceType(WEBGL_MIN_POINTS)).toBe("scatter");
-      expect(traceType(WEBGL_MIN_POINTS + 1)).toBe("scattergl");
-      expect(WEBGL_MIN_POINTS).toBe(20000);
-    });
-
-    it("gets a WebGL trace on the plot", async () => {
+    it("is drawn as SVG like a short one: Plotly's WebGL trace hangs on hover from 100,000 points on", async () => {
       const mrf = makeMrfDataset();
       const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
       await server.nextMessage;
-      const hours = Array.from({ length: WEBGL_MIN_POINTS + 1 }, (_, i) => i);
+      const hours = Array.from({ length: 100001 }, (_, i) => i);
       await act(async () => {
         server.send(JSON.stringify({
           action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
           payload: { x: hours, y: hours, dataset_id: mrf.id, name: "MDGW" },
         }));
       });
-      expect(mockLastData[0].type).toBe("scattergl");
-      expect(mockLastData[0].x).toHaveLength(WEBGL_MIN_POINTS + 1);
+      expect(mockLastData[0].type).toBe("scatter");
+      expect(mockLastData[0].x).toHaveLength(100001);
     });
   });
 

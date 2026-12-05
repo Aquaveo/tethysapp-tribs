@@ -162,12 +162,11 @@ export function plotTimes(startDate, hours) {
   return times;
 }
 
-// From this many points on the line is drawn with WebGL: an SVG line of a multi-year series is slow to draw, and
-// slower still to zoom and pan.
-export const WEBGL_MIN_POINTS = 20000;
-
-/** The Plotly trace type for a series of `points` points. */
-export const traceType = (points) => (points > WEBGL_MIN_POINTS ? "scattergl" : "scatter");
+// The line is an SVG trace ("scatter") whatever its length. The WebGL trace ("scattergl") draws a long series
+// faster, but from 100,000 points on Plotly looks up the point under the mouse in an index (@plotly/point-cluster)
+// that took 45 to 75 s per lookup on the 403,968 points of the Cedar Flats outlet: the page hung on the first
+// hover and after every zoom.
+const TRACE_TYPE = "scatter";
 
 // How long the sheet shows that it is waiting for a series before it gives up (the backend answers a request it
 // cannot serve with an error; this is for a reply that never comes, such as after a dropped connection).
@@ -330,7 +329,7 @@ const PlotlyPanel = ({
       x: plotTimes(startDate, plotData.x),
       y: plotData.y,
       name: titles.label,
-      type: traceType(plotData.x.length),
+      type: TRACE_TYPE,
       mode: "lines", // no markers: an hourly series is thousands of them, hiding the line
       line: { color: "red" },
     });
