@@ -458,6 +458,11 @@ it("Registers the legend of the selected glTF variable at the current time step,
   expect(updateCallback).toHaveBeenCalledWith({
     id: dataset.id, attributes: { columns_3d: { enabled: true, scale: 2 } },
   });
+  // and the color scales of its variables, all of them at once
+  registerLegend.mock.calls.at(-1)[1].onColorScalesChange({ Nwt: { type: "sqrt" } });
+  expect(updateCallback).toHaveBeenCalledWith({
+    id: dataset.id, attributes: { color_scales: { Nwt: { type: "sqrt" } } },
+  });
   // (The legend card itself is covered by LegendCard.test.js.)
 });
 

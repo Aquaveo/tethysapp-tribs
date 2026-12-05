@@ -1,12 +1,9 @@
 import { Color } from "cesium";
 import { rampColor } from "lib/colorRamps";
-import { isZeroOnLog, rampPosition, scalePosition } from "lib/colorScale";
+import { ZERO_BYTES, isZeroOnLog, rampPosition, scalePosition } from "lib/colorScale";
 
 // A feature without a value (as the backend draws features before they are colored)
 const NO_VALUE_BYTES = [160, 160, 160];
-// A value at or below zero on a log scale, which has no place for it: paler than a feature without a value
-export const ZERO_BYTES = [225, 225, 225];
-export const ZERO_COLOR_CSS = `rgb(${ZERO_BYTES.join(", ")})`;
 
 /**
  * The Cesium color of a value on a ramp, placed by the layer's color scale (see lib/colorScale; a bare

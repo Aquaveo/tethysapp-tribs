@@ -16,10 +16,9 @@ import {
 } from "./colorRamps";
 
 describe("ramp registry", () => {
-  it("lists the baked default ramp first and every other ramp with an interpolator", () => {
+  it("lists the baked default ramp first, and every ramp with an interpolator", () => {
     expect(COLOR_RAMPS[0].name).toBe(DEFAULT_RAMP);
-    expect(COLOR_RAMPS[0].interpolator).toBeNull();
-    expect(COLOR_RAMPS.slice(1).every((ramp) => typeof ramp.interpolator === "function")).toBe(true);
+    expect(COLOR_RAMPS.every((ramp) => typeof ramp.interpolator === "function")).toBe(true);
     expect(new Set(COLOR_RAMPS.map((ramp) => ramp.name)).size).toBe(COLOR_RAMPS.length);
   });
 
@@ -81,10 +80,12 @@ describe("rampTexels", () => {
     for (let i = 3; i < texels.length; i += 4) expect(texels[i]).toBe(255);
   });
 
-  it("is cached per ramp and refuses the baked default ramp", () => {
+  it("is cached per ramp, and samples the baked default ramp from its colors", () => {
     expect(rampTexels("turbo")).toBe(rampTexels("turbo"));
     expect(rampTexels("turbo")).not.toBe(rampTexels("viridis"));
-    expect(() => rampTexels(DEFAULT_RAMP)).toThrow(/baked/);
+    const baked = rampTexels(DEFAULT_RAMP);
+    expect(Array.from(baked.slice(0, 4))).toEqual([39, 49, 192, 255]); // the blue of its minimum
+    expect(Array.from(baked.slice(255 * 4))).toEqual([253, 253, 253, 255]); // the white of its maximum
   });
 
   it("reverses diverging ramps so blue is low", () => {
@@ -113,7 +114,10 @@ describe("legend helpers", () => {
     expect(stops.map((stop) => stop.offset)).toEqual([0, 0.5, 1]);
     expect(stops[0].color).toBe("rgb(68, 1, 84)");
     expect(stops[2].color).toBe("rgb(253, 231, 37)");
-    expect(rampStops(DEFAULT_RAMP)).toEqual([]);
+    expect(rampStops(DEFAULT_RAMP, 2).map((stop) => stop.color)).toEqual(["rgb(39, 49, 192)", "rgb(253, 253, 253)"]);
+    expect(rampStops("viridis", 3, true).map((stop) => stop.color)).toEqual([
+      "rgb(253, 231, 37)", stops[1].color, "rgb(68, 1, 84)",
+    ]);
   });
 });
 
@@ -125,9 +129,9 @@ describe("rampColor", () => {
     expect(rampColor("viridis", 0)).toEqual({ r: 68, g: 1, b: 84 });
   });
 
-  it("clamps outside 0..1 and refuses the baked glTF ramp", () => {
+  it("clamps outside 0..1, and samples the baked glTF ramp", () => {
     expect(rampColor(DEFAULT_VALUE_RAMP, -3)).toEqual(rampColor(DEFAULT_VALUE_RAMP, 0));
     expect(rampColor(DEFAULT_VALUE_RAMP, 9)).toEqual(rampColor(DEFAULT_VALUE_RAMP, 1));
-    expect(() => rampColor(DEFAULT_RAMP, 0.5)).toThrow(/baked/);
+    expect(rampColor(DEFAULT_RAMP, 0.5)).toEqual({ r: 170, g: 178, b: 102 }); // the middle row of the image
   });
 });

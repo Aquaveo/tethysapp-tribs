@@ -131,6 +131,12 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     handleUpdate({ id: dataset.id, attributes: { color_ramp: rampName } });
   };
 
+  // The color scales of the dataset's variables ({ [variable name]: setting }, see lib/colorScale): all of them,
+  // as the backend replaces the attribute
+  const handleColorScalesChange = (settings) => {
+    handleUpdate({ id: dataset.id, attributes: { color_scales: settings } });
+  };
+
   // The 3D column setting of node output ({ enabled, scale }, see lib/columns), saved the same way
   const handleColumnsChange = (setting) => {
     handleUpdate({ id: dataset.id, attributes: { columns_3d: setting } });
@@ -150,6 +156,7 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     variable: activeVariable ?? undefined,
     realizationName,
     onColorRampChange: handleColorRampChange,
+    onColorScalesChange: handleColorScalesChange,
     onColumnsChange: handleColumnsChange,
   });
 

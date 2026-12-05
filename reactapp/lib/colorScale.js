@@ -21,6 +21,11 @@ export const SCALE_TYPES = [
   { value: LOG, label: "Log" },
 ];
 
+// The color of a value at or below zero on a log scale, which has no place for it: a pale gray, paler than the
+// gray of a feature without a value
+export const ZERO_BYTES = [225, 225, 225];
+export const ZERO_COLOR_CSS = `rgb(${ZERO_BYTES.join(", ")})`;
+
 // Without a typed minimum a log scale starts this far below its maximum (unless the layer tells its smallest
 // positive value, see smallestPositive)
 const LOG_DECADES = 1000;
