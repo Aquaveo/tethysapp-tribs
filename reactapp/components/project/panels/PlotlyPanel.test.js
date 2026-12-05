@@ -9,8 +9,8 @@ import { AppContext, GraphicsWindowVisualsContext, SidePanelContext } from "reac
 import newUUID from "lib/uuid";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import PlotlyPanel, {
-  TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotTimeBar, plotTimes, reframedLayout, seriesTitles,
-  showLegend,
+  TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotColumns, plotTimeBar, plotTimeRange, plotTimes,
+  reframedLayout, seriesTitles, showLegend,
 } from "./PlotlyPanel";
 
 // A plotted graph div as Plotly leaves it: the plot area starts 85px in (a long y-axis title, say)
@@ -18,6 +18,7 @@ const FAKE_GRAPH_DIV = { _fullLayout: { _size: { l: 85 } } };
 
 let mockLastData = null; // the traces the plot was last given
 let mockLastLayout = null; // the layout object the plot was last given (Plotly writes a zoom into it)
+let mockRelayout = null; // what the plot calls after a zoom, pan or reset (Plotly's relayout event)
 
 jest.mock("react-plotly.js", () => function PlotMock(props) {
   const React = require("react");
@@ -25,6 +26,8 @@ jest.mock("react-plotly.js", () => function PlotMock(props) {
   mockLastLayout = props.layout;
   // eslint-disable-next-line no-undef
   mockLastData = props.data;
+  // eslint-disable-next-line no-undef
+  mockRelayout = props.onRelayout;
   React.useEffect(() => {
     props.onInitialized?.({}, FAKE_GRAPH_DIV);
     props.onAfterPlot?.();
@@ -48,6 +51,7 @@ jest.mock("react-plotly.js", () => function PlotMock(props) {
 });
 
 afterEach(() => {
+  delete FAKE_GRAPH_DIV._fullLayout.xaxis; // a zoom a test left on the plot
   mockBackendAfterEach();
   act(() => setClockTime(null));
 });
@@ -450,19 +454,94 @@ describe("PlotlyPanel", () => {
   });
 
   describe("a long series", () => {
-    it("is drawn as SVG like a short one: Plotly's WebGL trace hangs on hover from 100,000 points on", async () => {
+    const HOUR = 3600000;
+    const POINTS = 100001;
+    // hourly, flat at 1 with one spike, as a storm in a long run
+    const hours = Array.from({ length: POINTS }, (_, i) => i);
+    const values = hours.map((hour) => (hour === 61234 ? 500 : 1));
+
+    async function renderLongSeries() {
       const mrf = makeMrfDataset();
-      const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
-      await server.nextMessage;
-      const hours = Array.from({ length: 100001 }, (_, i) => i);
+      const view = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await view.server.nextMessage;
       await act(async () => {
-        server.send(JSON.stringify({
-          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
-          payload: { x: hours, y: hours, dataset_id: mrf.id, name: "MDGW" },
+        view.server.send(JSON.stringify({
+          action: { id: newUUID(), type: view.backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: hours, y: values, dataset_id: mrf.id, name: "MDGW" },
         }));
       });
+      const start = mockLastData[0].x[0]; // hour 0 on the plot
+      /** The plot as Plotly leaves it after a zoom to the run hours `from`..`to`, or a reset (no hours). */
+      const showHours = (from, to) => act(() => {
+        FAKE_GRAPH_DIV._fullLayout.xaxis = from === undefined
+          ? { autorange: true, range: [start, start + (POINTS - 1) * HOUR], r2l: (value) => value }
+          : { autorange: false, range: [start + from * HOUR, start + to * HOUR], r2l: (value) => value };
+        mockRelayout();
+      });
+      const drawnHours = () => Array.from(mockLastData[0].x, (time) => (time - start) / HOUR);
+      return { ...view, showHours, drawnHours };
+    }
+
+    it("is drawn as SVG like a short one: Plotly's WebGL trace hangs on hover from 100,000 points on", async () => {
+      await renderLongSeries();
       expect(mockLastData[0].type).toBe("scatter");
-      expect(mockLastData[0].x).toHaveLength(100001);
+    });
+
+    it("is drawn with a few points per pixel column, from its first to its last time, with its peak", async () => {
+      const { drawnHours } = await renderLongSeries();
+      const drawn = drawnHours();
+      expect(drawn.length).toBeLessThanOrEqual(2 * plotColumns(null) + 2);
+      expect([drawn[0], drawn[drawn.length - 1]]).toEqual([0, POINTS - 1]);
+      expect(mockLastData[0].y[drawn.indexOf(61234)]).toBe(500);
+    });
+
+    it("is drawn in full detail once a zoom shows few enough of it", async () => {
+      const { showHours, drawnHours } = await renderLongSeries();
+      await showHours(61000, 61500);
+      const drawn = drawnHours();
+      // every hour of the range and of as much again on each side (for a pan), from the sample before it
+      expect(drawn).toHaveLength(1502);
+      expect([drawn[0], drawn[drawn.length - 1]]).toEqual([60499, 62000]);
+      expect(mockLastData[0].y[drawn.indexOf(61234)]).toBe(500);
+    });
+
+    it("is thinned again for a wide zoom, and drawn whole again after a reset", async () => {
+      const { showHours, drawnHours } = await renderLongSeries();
+      await showHours(20000, 50000);
+      let drawn = drawnHours();
+      expect(drawn.length).toBeLessThanOrEqual(2 * 3 * plotColumns(null) + 2);
+      expect([drawn[0], drawn[drawn.length - 1]]).toEqual([0, 80000]); // 30,000 hours more on each side
+      await showHours();
+      drawn = drawnHours();
+      expect([drawn[0], drawn[drawn.length - 1]]).toEqual([0, POINTS - 1]);
+      expect(drawn.length).toBeLessThanOrEqual(2 * plotColumns(null) + 2);
+    });
+
+    it("gives the plot the same data when only the time bar moves", async () => {
+      const { showHours } = await renderLongSeries();
+      await showHours(20000, 50000);
+      const data = mockLastData;
+      act(() => setClockTime(Date.UTC(2004, 5, 3)));
+      act(() => setClockTime(Date.UTC(2004, 5, 4)));
+      expect(mockLastData).toBe(data); // nothing for Plotly to work out again
+    });
+
+    it("reads the time range of a zoomed plot with Plotly's own conversion, and none from a plot showing all", () => {
+      const r2l = (text) => Date.parse(`${text.replace(" ", "T")}Z`);
+      const zoomed = { _fullLayout: { xaxis: { autorange: false, range: ["2021-05-03 12:00:00", "2021-05-01 12:00:00"], r2l } } };
+      expect(plotTimeRange(zoomed)).toEqual([Date.UTC(2021, 4, 1, 12), Date.UTC(2021, 4, 3, 12)]);
+      expect(plotTimeRange({ _fullLayout: { xaxis: { autorange: true, range: ["2021-05-01", "2021-05-03"], r2l } } })).toBeNull();
+      expect(plotTimeRange({ _fullLayout: { xaxis: { autorange: false, range: ["no date", "2021-05-03"], r2l } } })).toBeNull();
+      expect(plotTimeRange({ _fullLayout: {} })).toBeNull();
+      expect(plotTimeRange(null)).toBeNull();
+    });
+
+    it("is thinned to the width of the plot in steps, and to a common width before the plot is measured", () => {
+      expect(plotColumns(1130)).toBe(1200);
+      expect(plotColumns(1200)).toBe(1200);
+      expect(plotColumns(1201)).toBe(1400);
+      expect(plotColumns(null)).toBe(1000);
+      expect(plotColumns(0)).toBe(1000);
     });
   });
 
