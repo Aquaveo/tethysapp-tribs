@@ -1,5 +1,6 @@
 import PropTypes from "prop-types"
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import Spinner from "react-bootstrap/Spinner";
 import Plot from "react-plotly.js";
 import styled from "styled-components";
 
@@ -13,6 +14,7 @@ import { useClockTime } from "lib/clockTime";
 import { findValueVariable } from "lib/layerValues";
 import { variablesPanelId as variablesPanelIdOf } from "lib/sidePanels";
 import { isoToUtcMs } from "lib/meshTimeSeries";
+import { onTimeseriesFailure } from "lib/timeseriesFailures";
 import { describeLayer, variableTitle, variableLabel, variableUnits } from "lib/outputVariables";
 
 // The plot fills the bottom half of the window (see PLOT_SHEET_STYLE), so the margins are kept tight: the bottom
@@ -134,28 +136,6 @@ function hoursFromDates(startDate, endDate) {
   return hoursDifference;
 }
 
-function hoursToDateConverter(date, h) {
-  const hoursAdded = h*60*60*1000
-  const previousDate = new Date(date);
-  const newDate = new Date(previousDate.setTime(date.getTime() + (hoursAdded)));
-  // Extract year, month, and day
-  const year = newDate.getFullYear();
-  const month = String(newDate.getMonth() + 1).padStart(2, '0'); // Months are 0-indexed
-  const day = String(newDate.getDate()).padStart(2, '0');
-
-  // Construct the date string in "yyyy-mm-dd" format
-  const dateString = `${year}-${month}-${day}`;
-  const timeOptions = {
-    hour12: false,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  };
-
-  const timeString = newDate.toLocaleTimeString("en-US", timeOptions);
-  return `${dateString} ${timeString}`;
-}
-
 const MS_PER_HOUR = 60 * 60 * 1000;
 // The color of the current-time marker on the timeline (graphics-window/timeline.css)
 export const TIME_BAR_COLOR = "#ffc107";
@@ -166,6 +146,39 @@ const runStartOnClock = (startDate) => Date.UTC(
   startDate.getFullYear(), startDate.getMonth(), startDate.getDate(),
   startDate.getHours(), startDate.getMinutes(), startDate.getSeconds()
 );
+
+/**
+ * The x values of a series on the plot's date axis, from its times in hours since the start of the run: numbers of
+ * milliseconds, which Plotly shows as UTC, counted from the run's start as the map's clock reads it. So the axis
+ * shows the run's own dates and times, an hour of the run is an hour on the axis all year (model time has no
+ * daylight saving), and no date is formatted per point: a long series has hundreds of thousands of them.
+ */
+export function plotTimes(startDate, hours) {
+  const start = runStartOnClock(startDate);
+  const times = new Float64Array(hours.length);
+  for (let i = 0; i < hours.length; i++) {
+    times[i] = start + hours[i] * MS_PER_HOUR;
+  }
+  return times;
+}
+
+// From this many points on the line is drawn with WebGL: an SVG line of a multi-year series is slow to draw, and
+// slower still to zoom and pan.
+export const WEBGL_MIN_POINTS = 20000;
+
+/** The Plotly trace type for a series of `points` points. */
+export const traceType = (points) => (points > WEBGL_MIN_POINTS ? "scattergl" : "scatter");
+
+// How long the sheet shows that it is waiting for a series before it gives up (the backend answers a request it
+// cannot serve with an error; this is for a reply that never comes, such as after a dropped connection).
+export const TIMESERIES_TIMEOUT_MS = 60000;
+
+// The plot and, while a series is on its way, the spinner laid over it
+const PLOT_AREA_STYLE = { position: "relative", width: "100%", height: "100%" };
+const LOADING_OVERLAY_STYLE = {
+  position: "absolute", inset: 0, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+  background: "rgba(255, 255, 255, 0.6)",
+};
 
 /**
  * The time of the map's clock as a vertical line across the plot (a Plotly layout shape), or null when there is
@@ -187,7 +200,7 @@ export function plotTimeBar({ clockMs, variable, hours, startDate }) {
     ? hours[0] + (clockMs - firstRowMs) / MS_PER_HOUR
     : (clockMs - runStartOnClock(startDate)) / MS_PER_HOUR;
   const shown = Math.min(Math.max(hoursNow, hours[0]), hours[hours.length - 1]);
-  const x = hoursToDateConverter(startDate, shown);
+  const x = runStartOnClock(startDate) + shown * MS_PER_HOUR; // as the series' own x values (see plotTimes)
   return { type: "line", xref: "x", yref: "paper", x0: x, x1: x, y0: 0, y1: 1, line: TIME_BAR_LINE };
 }
 
@@ -228,6 +241,19 @@ const PlotlyPanel = ({
   const [currentData, setCurrentData] = useState(null);
   const plottedVariableRef = useRef(null); // the variable of the series on the plot
   const [seriesHours, setSeriesHours] = useState(null); // the times of the series, in hours since the run start
+  const [loading, setLoading] = useState(false); // a series was asked for and has not arrived
+  const loadingTimeoutRef = useRef(null);
+  const stopLoading = useCallback(() => {
+    clearTimeout(loadingTimeoutRef.current);
+    loadingTimeoutRef.current = null;
+    setLoading(false);
+  }, []);
+  const startLoading = useCallback(() => {
+    clearTimeout(loadingTimeoutRef.current);
+    loadingTimeoutRef.current = setTimeout(stopLoading, TIMESERIES_TIMEOUT_MS);
+    setLoading(true);
+  }, [stopLoading]);
+  useEffect(() => () => clearTimeout(loadingTimeoutRef.current), []);
   const [plotLayout, setPlotLayout] = useState(layout);
   const yAxisScale = plotLayout.yaxis?.type ?? "linear"; // what the settings menu shows as current
 
@@ -244,39 +270,45 @@ const PlotlyPanel = ({
   // eslint-disable-next-line no-unused-vars
   const [plotConfig, setPlotConfig] = useState(config);
 
+  // What this sheet plots: the selected feature when it is one of this dataset, and the dataset's shown variable.
+  // The series is asked for when one of the two changes, not when another dataset's layer or selection does.
+  const selection = selectionDatasetId(selectedCZMLPoint) === dataset.id ? selectedCZMLPoint : null;
+  const variableName = visibleCZMLObject?.[dataset.id];
+  const datasetRef = useRef(dataset); // for the titles, which must not ask for the series again
+  datasetRef.current = dataset;
+  const datasetId = dataset.id;
+
   useEffect(() => {
-    const datasetId = selectionDatasetId(selectedCZMLPoint);
-    if (datasetId === dataset.id) {
-      const variableName = visibleCZMLObject?.[datasetId];
-      const applyTitles = (plotData = {}) => {
-        const titles = seriesTitles(dataset, variableName, plotData);
-        setPlotLayout((prevData) => ({
-          ...prevData,
-          yaxis: {
-            ...prevData.yaxis,
-            title: {
-              ...prevData.yaxis.title,
-              text: titles.yAxis,
-            },
-          },
-        }));
-      };
-      if (variableName !== DO_NOT_SET_LAYER && selectedCZMLPoint.includes("point") && variableName) {
-        const pointId = selectedPointId(selectedCZMLPoint);
-        backend.do(
-          backend.actions.DATASET_GET_PIXEL_TIMESERIES,
-          {id: datasetId, point_id: pointId, variable: variableName}
-        );
-        applyTitles();
-      } else if (variableName !== DO_NOT_SET_LAYER && selectedCZMLPoint.includes("polygon") && variableName) {
-        backend.do(
-          backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES,
-          {id: datasetId, variable: variableName}
-        );
-        applyTitles();
-      }
+    const isPoint = selection?.includes("point");
+    const isPolygon = selection?.includes("polygon");
+    if (!variableName || variableName === DO_NOT_SET_LAYER || !(isPoint || isPolygon)) {
+      stopLoading(); // nothing to wait for (any more)
+      return;
     }
-  }, [backend, dataset, selectedCZMLPoint, visibleCZMLObject]);
+    if (isPoint) {
+      backend.do(
+        backend.actions.DATASET_GET_PIXEL_TIMESERIES,
+        {id: datasetId, point_id: selectedPointId(selection), variable: variableName}
+      );
+    } else {
+      backend.do(
+        backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES,
+        {id: datasetId, variable: variableName}
+      );
+    }
+    startLoading();
+    const titles = seriesTitles(datasetRef.current, variableName);
+    setPlotLayout((prevData) => ({
+      ...prevData,
+      yaxis: {
+        ...prevData.yaxis,
+        title: {
+          ...prevData.yaxis.title,
+          text: titles.yAxis,
+        },
+      },
+    }));
+  }, [backend, datasetId, selection, variableName, startLoading, stopLoading]);
 
   // The series arrives with its values already in display units and how to label it (label, units); older
   // backends send only x and y, in which case the titles derived from the layer name stay.
@@ -287,20 +319,18 @@ const PlotlyPanel = ({
       (plotData.name !== undefined && plotData.name !== visibleCZMLObject?.[dataset.id]) ||
       (plotData.point_id !== undefined && String(plotData.point_id) !== selectedPointId(selectedCZMLPoint));
     if (overtaken) {
-      return;
+      return; // still waiting for the reply to the newer request
     }
+    stopLoading();
     const startDate = startDates[realizationIndex];
-    const timeConverted = plotData.x.map(
-      (timeInHours) => hoursToDateConverter(startDate, timeInHours)
-    )
     const layerName = plotData.name ?? visibleCZMLObject?.[dataset.id];
     const titles = seriesTitles(dataset, layerName, plotData);
     setSeriesHours(plotData.x);
     setCurrentData({
-      x: timeConverted,
+      x: plotTimes(startDate, plotData.x),
       y: plotData.y,
       name: titles.label,
-      type: "scatter",
+      type: traceType(plotData.x.length),
       mode: "lines", // no markers: an hourly series is thousands of them, hiding the line
       line: { color: "red" },
     });
@@ -318,13 +348,26 @@ const PlotlyPanel = ({
     }
   };
 
-  // Registered after every render so the handler sees the current selection and start dates.
+  // The backend could not serve a request (its error is shown as a toast): stop waiting, unless it was a request
+  // that a newer one has overtaken.
+  const handleTimeseriesFailure = (request) => {
+    const current =
+      request?.variable === variableName &&
+      (request?.point_id === undefined || String(request.point_id) === selectedPointId(selection));
+    if (current) {
+      stopLoading();
+    }
+  };
+
+  // Registered after every render so the handlers see the current selection and start dates.
   useEffect(() => {
+    const endFailureHandling = onTimeseriesFailure(dataset.id, handleTimeseriesFailure);
     timeseriesHandlers.set(dataset.id, handleTimeseries);
     lastTimeseriesHandler = handleTimeseries;
     backend.on(backend.actions.DATASET_GET_PIXEL_TIMESERIES, dispatchTimeseries);
     backend.on(backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES, dispatchTimeseries);
     return () => {
+      endFailureHandling();
       if (timeseriesHandlers.get(dataset.id) === handleTimeseries) {
         timeseriesHandlers.delete(dataset.id);
       }
@@ -382,17 +425,26 @@ const PlotlyPanel = ({
       data-plot-sheet="" // lets graphics-window/SelectionFocus measure what the sheet covers
       {...props}
     >
-      <StyledPlot
-        data={plotData}
-        layout={{ ...plotLayout, showlegend: showLegend(plotData), shapes: timeBar ? [timeBar] : [] }}
-        config={plotConfig}
-        // react-plotly's default style is an inline-block div with no width, which Plotly sizes to its 700px
-        // default; an explicit full-size block (plus the resize handler) makes the plot track the sheet.
-        style={{ position: "relative", width: "100%", height: "100%", "--plot-left": plotLeft === null ? undefined : `${plotLeft}px` }}
-        useResizeHandler
-        onInitialized={handleInitialized}
-        onAfterPlot={handleAfterPlot}
-      />
+      <div style={PLOT_AREA_STYLE}>
+        {loading && (
+          <div style={LOADING_OVERLAY_STYLE} data-testid="plot-loading">
+            <Spinner animation="border" role="status">
+              <span className="visually-hidden">Loading the series…</span>
+            </Spinner>
+          </div>
+        )}
+        <StyledPlot
+          data={plotData}
+          layout={{ ...plotLayout, showlegend: showLegend(plotData), shapes: timeBar ? [timeBar] : [] }}
+          config={plotConfig}
+          // react-plotly's default style is an inline-block div with no width, which Plotly sizes to its 700px
+          // default; an explicit full-size block (plus the resize handler) makes the plot track the sheet.
+          style={{ position: "relative", width: "100%", height: "100%", "--plot-left": plotLeft === null ? undefined : `${plotLeft}px` }}
+          useResizeHandler
+          onInitialized={handleInitialized}
+          onAfterPlot={handleAfterPlot}
+        />
+      </div>
     </SlideSheet>
   );
 };
