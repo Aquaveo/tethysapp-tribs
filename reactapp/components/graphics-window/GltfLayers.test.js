@@ -3,7 +3,9 @@ import { act, render, screen } from "@testing-library/react";
 
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
 import { makeMesh, makeStaticMesh, makeTimeSeriesMesh } from "config/tests/mocks/meshMock";
-import GltfLayer, { desiredGltfUrl, getHillshadeShader, getRampShader } from "./GltfLayers";
+import GltfLayer, {
+  desiredGltfUrl, getHillshadeShader, getRampShader, getScaleShader, scaleUniforms,
+} from "./GltfLayers";
 
 const mockModelProps = {};
 jest.mock("resium", () => ({
@@ -16,19 +18,25 @@ jest.mock("resium", () => ({
 // Plain functions, not jest.fn: the jest config resets mock implementations before every test.
 jest.mock("cesium", () => ({
   Cartesian3: { fromDegrees: () => ({}) },
-  CustomShader: function CustomShader(options) { this.options = options; },
+  CustomShader: function CustomShader(options) {
+    this.options = options;
+    this.set = {};
+    this.setUniform = (name, value) => { this.set[name] = value; };
+  },
   LightingModel: { UNLIT: "UNLIT" },
   TextureUniform: function TextureUniform(options) { this.options = options; },
   Transforms: { northUpEastToFixedFrame: () => ({ matrix: true }) },
-  UniformType: { SAMPLER_2D: "sampler2D" },
+  UniformType: { SAMPLER_2D: "sampler2D", FLOAT: "float" },
 }));
 
 const T0 = Date.UTC(2004, 5, 1, 0);
 const HOUR = 60 * 60 * 1000;
 const projectId = "project-1";
 
-const renderLayer = (dataset, visibleCZMLObject, meshClockTime, colorRamps = {}) => {
-  const value = { visibleObjects: { [projectId]: [dataset.id] }, visibleCZMLObject, meshClockTime, colorRamps };
+const renderLayer = (dataset, visibleCZMLObject, meshClockTime, colorRamps = {}, colorScales = {}) => {
+  const value = {
+    visibleObjects: { [projectId]: [dataset.id] }, visibleCZMLObject, meshClockTime, colorRamps, colorScales,
+  };
   const tree = (
     <ProjectContext.Provider value={{ projectId }}>
       <GraphicsWindowVisualsContext.Provider value={value}>
@@ -143,6 +151,62 @@ describe("GltfLayer double buffering", () => {
     expect(texture.value.options).toMatchObject({ width: 256, height: 1, repeat: false });
     expect(texture.value.options.typedArray).toBeInstanceOf(Uint8Array);
     expect(texture.value.options.typedArray.length).toBe(256 * 4);
+  });
+
+  it("draws a mesh with a color scale in a shader of its variable, the baked ramp too", () => {
+    const dataset = makeTimeSeriesMesh(); // Nwt: 1.5 .. 3.5
+    const scales = { [dataset.id]: { Nwt: { type: "sqrt", max: 3, reversed: true } } };
+    renderLayer(dataset, { [dataset.id]: "Nwt" }, T0, {}, scales);
+    const shader = mockModelProps["/media/" + dataset.viz.variables[1].timesteps[0].url].customShader;
+    expect(shader).not.toBe(getHillshadeShader());
+    const { uniforms, fragmentShaderText: glsl } = shader.options;
+    expect(uniforms.u_colorRamp.value.options.typedArray.slice(0, 3)).toEqual(new Uint8Array([39, 49, 192])); // Topo Atlas
+    expect(uniforms.u_dataMin).toEqual({ type: "float", value: 1.5 });
+    expect(glsl).toContain("u_dataMin + uv.y * u_dataSpan");
+    expect(glsl).toContain("sqrt(t)");
+    expect(glsl).toContain("log(");
+    expect(glsl).toContain("discard");
+    expect(glsl).toContain("ZERO_COLOR = vec3(0.8824, 0.8824, 0.8824)");
+    // the scale is in the uniforms
+    expect(shader.set).toEqual({
+      u_dataMin: 1.5, u_dataSpan: 2, u_scaleMin: 1.5, u_scaleMax: 3, u_scaleType: 1, u_reversed: 1,
+    });
+  });
+
+  it("follows a changed scale through the uniforms of the same shader, and goes back to the files' colors", () => {
+    const dataset = makeTimeSeriesMesh();
+    const url = "/media/" + dataset.viz.variables[1].timesteps[0].url;
+    const withScale = (setting) => (
+      <ProjectContext.Provider value={{ projectId }}>
+        <GraphicsWindowVisualsContext.Provider
+          value={{
+            visibleObjects: { [projectId]: [dataset.id] },
+            visibleCZMLObject: { [dataset.id]: "Nwt" },
+            meshClockTime: T0,
+            colorRamps: {},
+            colorScales: { [dataset.id]: { Nwt: setting } },
+          }}
+        >
+          <GltfLayer dataset={dataset} />
+        </GraphicsWindowVisualsContext.Provider>
+      </ProjectContext.Provider>
+    );
+    const { rerender } = render(withScale({ type: "log" }));
+    const shader = mockModelProps[url].customShader;
+    expect(shader.set).toMatchObject({ u_scaleType: 2, u_scaleMin: 1.5, u_scaleMax: 3.5, u_reversed: 0 });
+    rerender(withScale({ type: "linear", min: 2 }));
+    expect(mockModelProps[url].customShader).toBe(shader);
+    expect(shader.set).toMatchObject({ u_scaleType: 0, u_scaleMin: 2 });
+    rerender(withScale({ type: "linear" })); // the plain scale
+    expect(mockModelProps[url].customShader).toBe(getHillshadeShader());
+  });
+
+  it("keeps one scale shader per variable and ramp", () => {
+    const scale = { type: "sqrt", min: 0, max: 4, dataMin: 0, dataMax: 4, reversed: false };
+    expect(getScaleShader("d:Nwt", "viridis", scale)).toBe(getScaleShader("d:Nwt", "viridis", scale));
+    expect(getScaleShader("d:Nwt", "viridis", scale)).not.toBe(getScaleShader("d:Mu", "viridis", scale));
+    expect(getScaleShader("d:Nwt", "viridis", scale)).not.toBe(getScaleShader("d:Nwt", "turbo", scale));
+    expect(scaleUniforms({ ...scale, type: "log", reversed: true })).toMatchObject({ u_scaleType: 2, u_reversed: 1 });
   });
 
   it("shares one shader per ramp and lets the session selection override the saved ramp", () => {
