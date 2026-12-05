@@ -110,6 +110,11 @@ const MeshTreeItem = ({
     handleUpdate({ id: mesh.id, attributes: { color_ramp: rampName } });
   };
 
+  // The color scales of the mesh's variables (see lib/colorScale), saved the same way: all of them at once
+  const handleColorScalesChange = (settings) => {
+    handleUpdate({ id: mesh.id, attributes: { color_scales: settings } });
+  };
+
   // The mesh's legend is listed in the global Legends panel while the mesh is shown.
   useLegendEntry({
     id: mesh.id,
@@ -119,6 +124,7 @@ const MeshTreeItem = ({
     uniqueId: mesh.id,
     variable: getVariables(mesh)?.[0] ?? undefined,
     onColorRampChange: handleColorRampChange,
+    onColorScalesChange: handleColorScalesChange,
   });
 
   const toggleVisibility = (event, visibility) => {
