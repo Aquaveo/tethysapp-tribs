@@ -43,7 +43,9 @@ export function thinSeries(times, values, { from, to, columns }) {
   const count = times.length;
   if (count === 0) return { x: times, y: values, thinned: false };
   const first = Math.max(firstAtOrAfter(times, from) - 1, 0);
-  const last = Math.min(firstAtOrAfter(times, to), count - 1);
+  let last = Math.min(firstAtOrAfter(times, to), count - 1);
+  // samples may share a time: those at the time the range ends on all belong to it
+  while (last < count - 1 && times[last + 1] === times[last]) last += 1;
   if (last < first) return { x: times.slice(0, 0), y: [], thinned: false };
   const inRange = last - first + 1;
   const whole = first === 0 && last === count - 1;
