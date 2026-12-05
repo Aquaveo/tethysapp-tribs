@@ -52,6 +52,7 @@ import Scalar_Dataset from 'assets/Scalar_Dataset_Active.svg';
 // Constants/Misc imports
 import { filterDatasets, shownLinkedDatasets, sortDatasetsByKey } from "../../components/project/utils/DatasetCreation";
 import * as ProjectConstants from "constants/projectConstants";
+import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import { FRAME_OBJECT, HOME, USA_EXTENT } from "constants/GraphicsWindowConstants";
 
 const Project = ({ project, setProject }) => {
@@ -409,6 +410,7 @@ const Project = ({ project, setProject }) => {
 
   backend.on(backend.actions.MESSAGE_ERROR, (error) => {
     // TODO Add tests for this.
+    timeseriesRequestFailed(error.received); // a plot sheet may be waiting for the series that failed
     toast.error(error.message, {
       position: "top-right",
       autoClose: 5000,

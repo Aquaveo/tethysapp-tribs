@@ -325,3 +325,12 @@ variables under "More variables". Deferred:
     per step of the variable that drives the clock; for long runs a value layer's clock step is its range divided
     by 500 (`MAX_CLOCK_STEPS`), so a layer can lag the timeline by that much until the next step. The legend
     always names the time of the row shown. The same holds for glTF meshes (see "Mesh time series follow-ups").
+  - *Playback skips most rows of a long hourly series (revisit; found 2026-12-04 on the Cedar Flats benchmark).*
+    A value layer is redrawn once per clock step with the one row at the step's start, so with 500 steps over a
+    long run most rows are never drawn: about 9 of 10 hourly rows of a 5,248 h basin series, 49 of 50 at
+    25,248 h. A storm shorter than a step shows only if it is raining when a step begins, so Basin Averaged
+    precipitation, runoff and snowmelt look empty during playback whatever the color scale (OP #25041 covers the
+    scale). The browser already holds every row, so a legend control could show, per step, the value at that
+    instant, the maximum over the step or the mean over the step (rate variables defaulting to the maximum, with
+    the legend saying which is shown); or the layer could be redrawn on every row, which matches the plot's time
+    bar but lets storms flash by. No backend change is needed for either.
