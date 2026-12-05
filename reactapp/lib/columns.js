@@ -78,8 +78,8 @@ export function clampScale(scale) {
 }
 
 /**
- * Height in meters of a column: `t` is where the node's value sits in the variable's range (0..1, see
- * lib/layerValues normalize), null for a node without a value. Never lower than the stub.
+ * Height in meters of a column: `t` is where the node's value sits on the variable's color scale (0..1, see
+ * lib/colorScale scalePosition), null for a node without a value. Never lower than the stub.
  */
 export function columnHeight(t, fullHeight, scale = 1) {
   const stub = Math.max(MIN_STUB_M, fullHeight * STUB_SHARE);
