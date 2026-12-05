@@ -1,5 +1,5 @@
 import PropTypes from "prop-types"
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Spinner from "react-bootstrap/Spinner";
 import Plot from "react-plotly.js";
 import styled from "styled-components";
@@ -14,6 +14,7 @@ import { useClockTime } from "lib/clockTime";
 import { findValueVariable } from "lib/layerValues";
 import { variablesPanelId as variablesPanelIdOf } from "lib/sidePanels";
 import { isoToUtcMs } from "lib/meshTimeSeries";
+import { isAscending, thinSeries } from "lib/seriesDecimation";
 import { onTimeseriesFailure } from "lib/timeseriesFailures";
 import { describeLayer, variableTitle, variableLabel, variableUnits } from "lib/outputVariables";
 
@@ -168,6 +169,48 @@ export function plotTimes(startDate, hours) {
 // hover and after every zoom.
 const TRACE_TYPE = "scatter";
 
+// The plot is given a long series thinned to its width (see lib/seriesDecimation). The width counts in steps, so
+// that the series is not thinned and drawn again for every pixel the sheet is resized by, and before the first
+// draw has measured the plot a common width stands in.
+const PLOT_WIDTH_STEP_PX = 200;
+const DEFAULT_PLOT_WIDTH_PX = 1000;
+
+/** The pixel columns to thin a series to, for a plot area `width` px wide (null before the first draw). */
+export const plotColumns = (width) =>
+  Math.ceil((Number.isFinite(width) && width > 0 ? width : DEFAULT_PLOT_WIDTH_PX) / PLOT_WIDTH_STEP_PX) * PLOT_WIDTH_STEP_PX;
+
+/**
+ * The time range a plotted graph div shows, as [from, to] in the ms of the series' x values, or null when the
+ * x axis frames the whole series (autorange) or nothing is plotted. Plotly keeps the range of a date axis as text;
+ * `r2l` is its own conversion to the numbers the data is in.
+ */
+export function plotTimeRange(graphDiv) {
+  const axis = graphDiv?._fullLayout?.xaxis;
+  if (!axis || axis.autorange || !Array.isArray(axis.range) || typeof axis.r2l !== "function") return null;
+  const from = axis.r2l(axis.range[0]);
+  const to = axis.r2l(axis.range[1]);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return [Math.min(from, to), Math.max(from, to)];
+}
+
+/**
+ * What to draw of a series ({ times, values, ascending }) on a plot `columns` pixel columns wide that shows
+ * `timeRange` (null: the whole series). A range is drawn with as much again on each side, so that the line is
+ * there while the plot is dragged to pan; Plotly reports the new range, and the series is thinned again, when
+ * the drag ends.
+ */
+export function seriesToDraw(series, timeRange, columns) {
+  const { times, values } = series;
+  if (!series.ascending || times.length === 0) return { x: times, y: values }; // no range to search in
+  if (timeRange === null) {
+    return thinSeries(times, values, { from: times[0], to: times[times.length - 1], columns });
+  }
+  const span = timeRange[1] - timeRange[0];
+  return thinSeries(times, values, { from: timeRange[0] - span, to: timeRange[1] + span, columns: 3 * columns });
+}
+
+const sameRange = (a, b) => a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);
+
 // How long the sheet shows that it is waiting for a series before it gives up (the backend answers a request it
 // cannot serve with an error; this is for a reply that never comes, such as after a dropped connection).
 export const TIMESERIES_TIMEOUT_MS = 60000;
@@ -237,7 +280,11 @@ const PlotlyPanel = ({
       setSelectedCZMLPoint?.(null); // the globe's selection follows (see graphics-window/SelectionFocus)
     }
   }
-  const [currentData, setCurrentData] = useState(null);
+  // The series on the plot, whole: { times, values, ascending, name }. What the plot is given of it depends on
+  // the time range and the width of the plot (see seriesToDraw).
+  const [series, setSeries] = useState(null);
+  const [timeRange, setTimeRange] = useState(null); // the time range the plot shows; null: the whole series
+  const [columns, setColumns] = useState(plotColumns(null));
   const plottedVariableRef = useRef(null); // the variable of the series on the plot
   const [seriesHours, setSeriesHours] = useState(null); // the times of the series, in hours since the run start
   const [loading, setLoading] = useState(false); // a series was asked for and has not arrived
@@ -263,8 +310,14 @@ const PlotlyPanel = ({
   const handleInitialized = useCallback((figure, graphDiv) => {
     graphDivRef.current = graphDiv;
   }, []);
+  // After each draw and each zoom, pan or reset: how wide the plot is and what time range it shows, which decide
+  // what is drawn of a long series. The same values -> no re-render, as for the left edge.
   const handleAfterPlot = useCallback(() => {
-    setPlotLeft(plotAreaLeft(graphDivRef.current));
+    const graphDiv = graphDivRef.current;
+    setPlotLeft(plotAreaLeft(graphDiv));
+    setColumns(plotColumns(graphDiv?._fullLayout?._size?.w));
+    const shownRange = plotTimeRange(graphDiv);
+    setTimeRange((previous) => (sameRange(previous, shownRange) ? previous : shownRange));
   }, []);
   // eslint-disable-next-line no-unused-vars
   const [plotConfig, setPlotConfig] = useState(config);
@@ -325,14 +378,8 @@ const PlotlyPanel = ({
     const layerName = plotData.name ?? visibleCZMLObject?.[dataset.id];
     const titles = seriesTitles(dataset, layerName, plotData);
     setSeriesHours(plotData.x);
-    setCurrentData({
-      x: plotTimes(startDate, plotData.x),
-      y: plotData.y,
-      name: titles.label,
-      type: TRACE_TYPE,
-      mode: "lines", // no markers: an hourly series is thousands of them, hiding the line
-      line: { color: "red" },
-    });
+    const times = plotTimes(startDate, plotData.x);
+    setSeries({ times, values: plotData.y, ascending: isAscending(times), name: titles.label });
     // Another variable has another range: frame its whole series, whatever zoom was left from the previous one.
     // Another feature of the same variable keeps the zoom, so features can be compared over the same window.
     const reframe = plottedVariableRef.current !== null && plottedVariableRef.current !== layerName;
@@ -393,11 +440,24 @@ const PlotlyPanel = ({
     }
   };
 
-  const plotData = currentData ? [currentData] : [];
+  // The trace is only made anew when what it draws changes: the plot is rendered again for every move of the
+  // time bar, and must find the same data then.
+  const plotData = useMemo(() => {
+    if (series === null) return [];
+    const { x, y } = seriesToDraw(series, timeRange, columns);
+    return [{
+      x,
+      y,
+      name: series.name,
+      type: TRACE_TYPE,
+      mode: "lines", // no markers: an hourly series is thousands of them, hiding the line
+      line: { color: "red" },
+    }];
+  }, [series, timeRange, columns]);
 
   // The time shown on the map, as a line on the plot. Only an open sheet follows the clock.
   const shown = visibleSidePanel.includes(panelId);
-  const clockMs = useClockTime(shown && currentData !== null);
+  const clockMs = useClockTime(shown && series !== null);
   const timeBar = plotTimeBar({
     clockMs,
     variable: findValueVariable(dataset, visibleCZMLObject?.[dataset.id]),
@@ -442,6 +502,7 @@ const PlotlyPanel = ({
           useResizeHandler
           onInitialized={handleInitialized}
           onAfterPlot={handleAfterPlot}
+          onRelayout={handleAfterPlot}
         />
       </div>
     </SlideSheet>
