@@ -7,7 +7,11 @@ import { makeMrfDataset, makeValueLayer } from "config/tests/mocks/meshMock";
 import { setClockTime } from "lib/clockTime";
 import { AppContext, GraphicsWindowVisualsContext, SidePanelContext } from "react-tethys/context";
 import newUUID from "lib/uuid";
-import PlotlyPanel, { TIME_BAR_COLOR, plotAreaLeft, plotTimeBar, reframedLayout, seriesTitles, showLegend } from "./PlotlyPanel";
+import { timeseriesRequestFailed } from "lib/timeseriesFailures";
+import PlotlyPanel, {
+  TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, WEBGL_MIN_POINTS, plotAreaLeft, plotTimeBar, plotTimes, reframedLayout,
+  seriesTitles, showLegend, traceType,
+} from "./PlotlyPanel";
 
 // A plotted graph div as Plotly leaves it: the plot area starts 85px in (a long y-axis title, say)
 const FAKE_GRAPH_DIV = { _fullLayout: { _size: { l: 85 } } };
@@ -53,19 +57,29 @@ async function renderPanel(dataset, layerName, selectedCZMLPoint, { otherPanels 
   const panelId = `plotly-panel-${dataset.id}`;
   const sidePanels = { hideSidePanel: jest.fn(), showPanel: jest.fn(), visibleSidePanel: [panelId, ...otherPanels] };
   const setSelectedCZMLPoint = jest.fn();
-  render(
+  const startDates = [new Date(Date.UTC(2004, 5, 1))];
+  // The panel with the given shown variables ({ dataset id: layer name }), selection and dataset
+  const panel = (visibleCZMLObject, selection, panelDataset = dataset) => (
     <AppContext.Provider value={{ backend, csrf: "12345" }}>
       <GraphicsWindowVisualsContext.Provider
-        value={{ visibleCZMLObject: { [dataset.id]: layerName }, selectedCZMLPoint, setSelectedCZMLPoint, startDates: [new Date(Date.UTC(2004, 5, 1))] }}
+        value={{ visibleCZMLObject, selectedCZMLPoint: selection, setSelectedCZMLPoint, startDates }}
       >
         <SidePanelContext.Provider value={sidePanels}>
-          <PlotlyPanel dataset={dataset} panelId={panelId} realizationIndex={0} />
+          <PlotlyPanel dataset={panelDataset} panelId={panelId} realizationIndex={0} />
         </SidePanelContext.Provider>
       </GraphicsWindowVisualsContext.Provider>
     </AppContext.Provider>
   );
-  return { server, backend, sidePanels, setSelectedCZMLPoint };
+  const { rerender } = render(panel({ [dataset.id]: layerName }, selectedCZMLPoint));
+  const rerenderWith = (...args) => rerender(panel(...args));
+  return { server, backend, sidePanels, setSelectedCZMLPoint, rerenderWith };
 }
+
+/** The time series requests the server has received, as { type, payload }. */
+const timeseriesRequests = (server) => server.messages
+  .map((message) => JSON.parse(message))
+  .filter((message) => message.action.type.includes("TIMESERIES"))
+  .map((message) => ({ type: message.action.type, payload: message.payload }));
 
 describe("seriesTitles", () => {
   it("prefers the label and units sent with the series, then the dataset's variables, then the layer name", () => {
@@ -252,7 +266,7 @@ describe("PlotlyPanel", () => {
     it("is a vertical line over the whole plot at the clock time, placed by hours since the run start", () => {
       expect(bar(Date.UTC(2004, 5, 1, 2, 30))).toMatchObject({
         type: "line", xref: "x", yref: "paper", y0: 0, y1: 1,
-        x0: "2004-06-01 02:30:00", x1: "2004-06-01 02:30:00", // local time, like the series' own x values
+        x0: Date.UTC(2004, 5, 1, 2, 30), x1: Date.UTC(2004, 5, 1, 2, 30), // like the series' own x values
       });
     });
 
@@ -263,14 +277,14 @@ describe("PlotlyPanel", () => {
 
     it("waits on the first and the last time of the series when the clock is outside it", () => {
       // another layer may drive the clock from an earlier time; the map shows the first row there
-      expect(bar(Date.UTC(2004, 5, 1, 0, 3)).x0).toBe("2004-06-01 01:00:00");
-      expect(bar(Date.UTC(2004, 5, 1, 3)).x0).toBe("2004-06-01 03:00:00");
-      expect(bar(Date.UTC(2004, 5, 1, 3, 40)).x0).toBe("2004-06-01 03:00:00"); // the clock runs a step past the last row
-      expect(bar(Date.UTC(2004, 5, 2)).x0).toBe("2004-06-01 03:00:00");
+      expect(bar(Date.UTC(2004, 5, 1, 0, 3)).x0).toBe(Date.UTC(2004, 5, 1, 1));
+      expect(bar(Date.UTC(2004, 5, 1, 3)).x0).toBe(Date.UTC(2004, 5, 1, 3));
+      expect(bar(Date.UTC(2004, 5, 1, 3, 40)).x0).toBe(Date.UTC(2004, 5, 1, 3)); // the clock runs a step past the last row
+      expect(bar(Date.UTC(2004, 5, 2)).x0).toBe(Date.UTC(2004, 5, 1, 3));
     });
 
     it("is placed from the run's start date for a layer without a value variable", () => {
-      expect(bar(Date.UTC(2004, 5, 1, 2, 30), { variable: null }).x0).toBe("2004-06-01 02:30:00");
+      expect(bar(Date.UTC(2004, 5, 1, 2, 30), { variable: null }).x0).toBe(Date.UTC(2004, 5, 1, 2, 30));
     });
 
     it("is not shown without a clock time or a series", () => {
@@ -397,5 +411,165 @@ describe("PlotlyPanel", () => {
     expect(plot).toHaveAttribute("data-title", "undefined");
     expect(plot).toHaveAttribute("data-yaxis", "Nwt (mm)");
     expect(plot).toHaveAttribute("data-trace", "Nwt");
+  });
+  describe("the x values of a series", () => {
+    const startDate = new Date(2004, 5, 1, 6); // 06:00 on the run's own clock
+
+    it("are milliseconds on the plot's date axis, counted in run hours from the run's start", () => {
+      expect(Array.from(plotTimes(startDate, [0, 0.0625, 18, 24]))).toEqual([
+        Date.UTC(2004, 5, 1, 6), Date.UTC(2004, 5, 1, 6, 3, 45), Date.UTC(2004, 5, 2, 0), Date.UTC(2004, 5, 2, 6),
+      ]);
+    });
+
+    it("keep the times of the hour after midnight, which some browsers write as 24:03:45, no time to Plotly", () => {
+      const afterMidnight = plotTimes(startDate, [18, 18.0625, 18.5]); // 00:00:00, 00:03:45, 00:30:00
+      expect(Array.from(afterMidnight).every(Number.isFinite)).toBe(true);
+      expect(afterMidnight[1] - afterMidnight[0]).toBe(225000);
+    });
+
+    it("advance an hour for every hour of the run, across a daylight saving change too", () => {
+      const march = plotTimes(new Date(2021, 2, 13), [0, 24, 48]); // the US changed clocks on March 14, 2021
+      expect([march[1] - march[0], march[2] - march[1]]).toEqual([86400000, 86400000]);
+    });
+
+    it("are given to the plot as numbers", async () => {
+      const mrf = makeMrfDataset();
+      const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      await act(async () => {
+        server.send(JSON.stringify({
+          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: [1, 2], y: [1.9, 2.0], dataset_id: mrf.id, name: "MDGW" },
+        }));
+      });
+      // the test's run starts at 2004-06-01T00:00Z, read on the clock of the machine the test runs on
+      const runStart = new Date(Date.UTC(2004, 5, 1));
+      expect(Array.from(mockLastData[0].x)).toEqual(Array.from(plotTimes(runStart, [1, 2])));
+      expect(mockLastData[0].x[1] - mockLastData[0].x[0]).toBe(3600000);
+    });
+  });
+
+  describe("a long series", () => {
+    it("is drawn with WebGL, a short one as SVG", () => {
+      expect(traceType(WEBGL_MIN_POINTS)).toBe("scatter");
+      expect(traceType(WEBGL_MIN_POINTS + 1)).toBe("scattergl");
+      expect(WEBGL_MIN_POINTS).toBe(20000);
+    });
+
+    it("gets a WebGL trace on the plot", async () => {
+      const mrf = makeMrfDataset();
+      const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      const hours = Array.from({ length: WEBGL_MIN_POINTS + 1 }, (_, i) => i);
+      await act(async () => {
+        server.send(JSON.stringify({
+          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: hours, y: hours, dataset_id: mrf.id, name: "MDGW" },
+        }));
+      });
+      expect(mockLastData[0].type).toBe("scattergl");
+      expect(mockLastData[0].x).toHaveLength(WEBGL_MIN_POINTS + 1);
+    });
+  });
+
+  describe("while the series is on its way", () => {
+    const sendSeries = (server, backend, payload) => act(async () => {
+      server.send(JSON.stringify({
+        action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES }, payload,
+      }));
+    });
+    const failed = (dataset, variable) => ({
+      action: { id: newUUID(), type: "DATASET_GET_MRF_OR_RFT_TIMESERIES" }, payload: { id: dataset.id, variable },
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("shows a spinner over the plot from the request to the reply", async () => {
+      const mrf = makeMrfDataset();
+      const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      expect(screen.getByRole("status")).toHaveTextContent("Loading the series");
+      await sendSeries(server, backend, { x: [1, 2], y: [1.9, 2.0], dataset_id: mrf.id, name: "MDGW" });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[1.9,2]");
+    });
+
+    it("shows no spinner when there is nothing to ask for", async () => {
+      const mrf = makeMrfDataset();
+      await renderPanel(mrf, "MDGW", null);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("keeps the spinner for a reply that a newer request has overtaken", async () => {
+      const mrf = makeMrfDataset();
+      const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      await sendSeries(server, backend, { x: [1, 2], y: [5, 6], dataset_id: mrf.id, name: "MAP" });
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    });
+
+    it("stops waiting when the backend could not serve the request", async () => {
+      const mrf = makeMrfDataset();
+      const { server } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      act(() => timeseriesRequestFailed(failed(mrf, "MAP"))); // an earlier request: the reply for MDGW is still due
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      act(() => timeseriesRequestFailed({ action: { type: "DATASET_DELETE" }, payload: { id: mrf.id } }));
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      act(() => timeseriesRequestFailed(failed(mrf, "MDGW")));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("stops waiting for a reply that does not come", async () => {
+      const mrf = makeMrfDataset();
+      const selection = `polygon_1 [${mrf.id}]`;
+      const { server, rerenderWith } = await renderPanel(mrf, "MDGW", selection);
+      await server.nextMessage;
+      jest.useFakeTimers();
+      rerenderWith({ [mrf.id]: "MAP" }, selection); // a new request, whose wait is on the fake timers
+      act(() => jest.advanceTimersByTime(TIMESERIES_TIMEOUT_MS - 1));
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(1));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("asking for the series", () => {
+    it("asks again when the dataset's variable or its selected feature changes", async () => {
+      const layer = makeValueLayer();
+      const { server, rerenderWith } = await renderPanel(layer, "Nwt_mm", `point_42 [${layer.id}]`);
+      await server.nextMessage;
+      rerenderWith({ [layer.id]: "Nf_mm" }, `point_42 [${layer.id}]`);
+      await expect(server).toReceiveMessage(expect.stringContaining('"point_id":"42","variable":"Nf_mm"'));
+      rerenderWith({ [layer.id]: "Nf_mm" }, `point_1656 [${layer.id}]`);
+      await expect(server).toReceiveMessage(expect.stringContaining('"point_id":"1656","variable":"Nf_mm"'));
+      expect(timeseriesRequests(server).map(({ payload }) => [payload.point_id, payload.variable])).toEqual([
+        ["42", "Nwt_mm"], ["42", "Nf_mm"], ["1656", "Nf_mm"],
+      ]);
+    });
+
+    it("does not ask again when another dataset's layer changes or the dataset is updated", async () => {
+      const layer = makeValueLayer();
+      const selection = `point_42 [${layer.id}]`;
+      const { server, rerenderWith } = await renderPanel(layer, "Nwt_mm", selection);
+      await server.nextMessage;
+      rerenderWith({ [layer.id]: "Nwt_mm", "another-dataset": "MAP" }, selection); // another layer is shown
+      rerenderWith({ [layer.id]: "Nwt_mm", "another-dataset": "MDGW" }, selection, { ...layer, name: "Renamed" });
+      // a request that does follow marks the end of what was sent
+      rerenderWith({ [layer.id]: "Nf_mm", "another-dataset": "MDGW" }, selection, { ...layer, name: "Renamed" });
+      await expect(server).toReceiveMessage(expect.stringContaining('"variable":"Nf_mm"'));
+      expect(timeseriesRequests(server).map(({ payload }) => payload.variable)).toEqual(["Nwt_mm", "Nf_mm"]);
+    });
+
+    it("stops waiting when the feature is no longer selected", async () => {
+      const mrf = makeMrfDataset();
+      const { server, rerenderWith } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      rerenderWith({ [mrf.id]: "MDGW" }, null);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
   });
 });
