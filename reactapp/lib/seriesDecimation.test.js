@@ -26,6 +26,16 @@ describe("thinSeries", () => {
     expect(drawn.y).toBe(values);
   });
 
+  it("draws every sample of a series whose last samples share a time", () => {
+    const drawn = thinSeries([0, 1, 2, 2], [5, 6, 7, 8], { from: 0, to: 2, columns: 10 });
+    expect(Array.from(drawn.x)).toEqual([0, 1, 2, 2]);
+    expect(drawn.y).toEqual([5, 6, 7, 8]);
+  });
+
+  it("draws every sample of a series whose samples all share a time", () => {
+    expect(thinSeries([3, 3, 3], [5, 6, 7], { from: 3, to: 3, columns: 10 }).y).toEqual([5, 6, 7]);
+  });
+
   it("gives back nothing for a series without samples", () => {
     expect(thinSeries(new Float64Array(0), [], { from: 0, to: 10, columns: 10 })).toMatchObject({ y: [], thinned: false });
   });
