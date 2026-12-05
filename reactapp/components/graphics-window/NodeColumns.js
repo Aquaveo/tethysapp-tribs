@@ -19,7 +19,7 @@ import {
 
 import { featureColor } from "components/graphics-window/featureColor";
 import { columnHeight, columnSizes } from "lib/columns";
-import { normalize } from "lib/layerValues";
+import { isZeroOnLog, scalePosition } from "lib/colorScale";
 
 /** The nodes of a loaded value layer: `{ entity, cartographic }` of each point that has a position. */
 export function layerNodes(dataSource) {
@@ -78,7 +78,7 @@ const is3D = (scene) => scene?.mode === SceneMode.SCENE3D;
  * builds once and then only moves and recolors, as an entity with a changing height is rebuilt at every frame.
  * They are drawn in the 3D view only (a primitive cannot be placed with a matrix in the 2D and Columbus views).
  */
-const NodeColumns = ({ dataSource, values, row, rampName, variable, scale, show }) => {
+const NodeColumns = ({ dataSource, values, row, rampName, colorScale, scale, show }) => {
   const { scene } = useCesium();
   const [columns, setColumns] = useState(null);
   const [in3D, setIn3D] = useState(() => is3D(scene));
@@ -146,13 +146,15 @@ const NodeColumns = ({ dataSource, values, row, rampName, variable, scale, show 
     columns.nodes.forEach(({ entity, cartographic, base, primitive }) => {
       const index = values?.ids?.indexOf(entity.id) ?? -1;
       const value = index < 0 ? null : values.values[index]?.[row] ?? null;
-      const height = columnHeight(normalize(value, variable?.min, variable?.max), columns.fullHeight, scale);
+      // as high as the value is far up the color scale; zero on a log scale has no place on it, and keeps a stub
+      const position = isZeroOnLog(value, colorScale) ? null : scalePosition(value, colorScale);
+      const height = columnHeight(position, columns.fullHeight, scale);
       primitive.modelMatrix = columnMatrix(cartographic, base, columns.radius, height);
-      primitive.appearance.material.uniforms.color = featureColor(rampName, value, variable);
+      primitive.appearance.material.uniforms.color = featureColor(rampName, value, colorScale);
       primitive.show = visible;
     });
     scene?.requestRender?.();
-  }, [columns, values, row, rampName, variable, scale, show, in3D, scene]);
+  }, [columns, values, row, rampName, colorScale, scale, show, in3D, scene]);
 
   return null;
 };
@@ -162,7 +164,8 @@ NodeColumns.propTypes = {
   values: PropTypes.object, // the values file of the variable shown; null while there is none
   row: PropTypes.number, // the row of the values file shown
   rampName: PropTypes.string,
-  variable: PropTypes.shape({ min: PropTypes.number, max: PropTypes.number }),
+  // the color scale of the variable shown (see lib/colorScale): colors the columns and sets their heights
+  colorScale: PropTypes.shape({ type: PropTypes.string, min: PropTypes.number, max: PropTypes.number }),
   scale: PropTypes.number, // the height scale of the layer (see lib/columns)
   show: PropTypes.bool,
 };

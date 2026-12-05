@@ -73,6 +73,8 @@ const GraphicsWindowVisualsContext = createContext({
   setMeshClockTime: () => {},
   colorRamps: {},
   setColorRamp: () => {},
+  colorScales: {},
+  setColorScale: () => {},
   columns: {},
   setColumns: () => {},
 });
@@ -313,6 +315,9 @@ const AppContextProvider = ({ children }) => {
   // Color ramp chosen for a glTF mesh dataset in this session ({datasetId: ramp name}, see lib/colorRamps). It
   // applies immediately; the choice is also saved on the dataset (attributes.color_ramp) for later sessions.
   const [colorRamps, setColorRamps] = useState({});
+  // Color scale picked for a variable of a dataset in this session ({datasetId: {variable name: setting}}, see
+  // lib/colorScale). Like the ramp it applies immediately and is also saved (attributes.color_scales).
+  const [colorScales, setColorScales] = useState({});
   // 3D column setting made for a node output dataset in this session ({datasetId: {enabled, scale}}, see
   // lib/columns). Like the ramp it applies immediately and is also saved on the dataset (attributes.columns_3d).
   const [columns, setAllColumns] = useState({});
@@ -367,6 +372,13 @@ const AppContextProvider = ({ children }) => {
     setColorRamps((prevRamps) => ({ ...prevRamps, [datasetID]: rampName }));
   };
 
+  const setColorScale = (datasetID, variableName, setting) => {
+    setColorScales((prevScales) => ({
+      ...prevScales,
+      [datasetID]: { ...prevScales[datasetID], [variableName]: setting },
+    }));
+  };
+
   const setColumns = (datasetID, setting) => {
     setAllColumns((prevColumns) => ({ ...prevColumns, [datasetID]: setting }));
   };
@@ -395,6 +407,8 @@ const AppContextProvider = ({ children }) => {
     setMeshClockTime,
     colorRamps,
     setColorRamp,
+    colorScales,
+    setColorScale,
     columns,
     setColumns,
   };
