@@ -1,8 +1,10 @@
+import asyncio
 import logging
-import math
 import os
 import aioshutil
 from pathlib import Path
+
+import numpy as np
 
 from tribs_adapter.resources import Dataset
 from tribs_adapter.common.node_timeseries import BASIN_TIME_COLUMN, NODE_TIME_COLUMN, pixel_files_by_node, \
@@ -20,7 +22,64 @@ log = logging.getLogger(__name__)
 def _plot_values(series):
     """The values of a series for a plot: a list with None where the file has no number (nan, inf), which JSON cannot
     carry."""
-    return [float(value) if math.isfinite(value) else None for value in series]
+    values = np.asarray(series, dtype=float)
+    plot_values = values.tolist()
+    for index in np.flatnonzero(~np.isfinite(values)):
+        plot_values[index] = None
+    return plot_values
+
+
+def _read_point_series(collection_path, dataset_type, dataset_id, point_id, variable):
+    """The times and the values of ``variable`` at a point of a node dynamic (pixel) or outlet (qout) dataset.
+
+    Only files are read here, no database, so that it can run in a worker thread: the file of a long run takes long
+    enough to read that the other users of the project editor would notice it on the event loop.
+    """
+    # The file of the point: a pixel file by the node ID it holds, a qout file by its name
+    files = os.listdir(collection_path)
+    if dataset_type == Dataset.DatasetTypes.TRIBS_OUT_PIXEL:
+        point_files = [os.path.join(collection_path, f) for f in files if f.endswith('.pixel')]
+        files_by_point = {str(node): path for node, path in pixel_files_by_node(point_files).items()}
+    else:
+        point_files = [os.path.join(collection_path, f) for f in files if f.endswith('.qout')]
+        files_by_point = qout_files_by_point(point_files)
+    selected_point_file = files_by_point.get(str(point_id))
+    if not selected_point_file:
+        raise ValueError(f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset_id}".')
+
+    df = read_node_file(selected_point_file)
+    if variable not in df.columns:
+        raise ValueError(
+            f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
+            f'ID: "{dataset_id}".'
+        )
+    return df[NODE_TIME_COLUMN], df[variable]
+
+
+def _read_basin_series(collection_path, dataset_type, dataset_id, variable):
+    """The times, the values and the units in the file of ``variable`` of a basin averaged (mrf or rft) dataset.
+    Reads only files, as ``_read_point_series``."""
+    extension = '.mrf' if dataset_type == Dataset.DatasetTypes.TRIBS_OUT_MRF else '.rft'
+
+    # The first file by name, as the map layer uses
+    out_files = sorted(os.path.join(collection_path, f) for f in os.listdir(collection_path) if f.endswith(extension))
+    selected_out_file = out_files[0] if out_files else None
+
+    if not selected_out_file:
+        raise ValueError(f'Output file not found in dataset with ID: "{dataset_id}".')
+
+    # The series as the map layer shows it: without the rows tRIBS writes after the end of the run
+    df, units = read_basin_series(selected_out_file)
+    if variable not in df.columns:
+        raise ValueError(
+            f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
+            f'ID: "{dataset_id}".'
+        )
+    return df[BASIN_TIME_COLUMN], df[variable], units.get(variable)
+
+
+def _collection_path(session, dataset):
+    return dataset.file_collection_client.path
 
 
 class DatasetBackendHandler(RBH):
@@ -184,29 +243,10 @@ class DatasetBackendHandler(RBH):
         if dataset.dataset_type not in [Dataset.DatasetTypes.TRIBS_OUT_PIXEL, Dataset.DatasetTypes.TRIBS_OUT_QOUT]:
             raise ValueError(f'Dataset with ID: "{dataset_id}" is not a TRIBS_OUT_PIXEL dataset.')
 
-        def _get_czml_point_file_dataset(session, dataset, point_id, variable):
-            # The file of the point: a pixel file by the node ID it holds, a qout file by its name
-            collection_path = dataset.file_collection_client.path
-            files = os.listdir(collection_path)
-            if dataset.dataset_type == Dataset.DatasetTypes.TRIBS_OUT_PIXEL:
-                point_files = [os.path.join(collection_path, f) for f in files if f.endswith('.pixel')]
-                files_by_point = {str(node): path for node, path in pixel_files_by_node(point_files).items()}
-            else:
-                point_files = [os.path.join(collection_path, f) for f in files if f.endswith('.qout')]
-                files_by_point = qout_files_by_point(point_files)
-            selected_point_file = files_by_point.get(str(point_id))
-            if not selected_point_file:
-                raise ValueError(f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset_id}".')
-
-            df = read_node_file(selected_point_file)
-            if variable not in df.columns:
-                raise ValueError(
-                    f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
-                    f'ID: "{dataset_id}".'
-                )
-            return df[NODE_TIME_COLUMN], df[variable]
-
-        time, variable_data = await session.run_sync(_get_czml_point_file_dataset, dataset, point_id, variable)
+        collection_path = await session.run_sync(_collection_path, dataset)
+        time, variable_data = await asyncio.to_thread(
+            _read_point_series, collection_path, dataset.dataset_type, dataset_id, point_id, variable
+        )
         info = self._describe_timeseries_variable(dataset, variable)
 
         # The series for a plot, with values in display units and how to label it. What was asked for (dataset, point
@@ -236,35 +276,10 @@ class DatasetBackendHandler(RBH):
                 'is not a TRIBS_OUT_MRF or TRIBS_OUT_RFT dataset.'
             )
 
-        def _get_mrf_or_rft_dataset(session, dataset, variable):
-            # Get pixel file from dataset file collection
-            files = os.listdir(dataset.file_collection_client.path)
-
-            extension = None
-            if dataset.dataset_type == Dataset.DatasetTypes.TRIBS_OUT_MRF:
-                extension = '.mrf'
-            elif dataset.dataset_type == Dataset.DatasetTypes.TRIBS_OUT_RFT:
-                extension = '.rft'
-
-            # The first file by name, as the map layer uses
-            out_files = sorted(
-                os.path.join(dataset.file_collection_client.path, f) for f in files if f.endswith(extension)
-            )
-            selected_out_file = out_files[0] if out_files else None
-
-            if not selected_out_file:
-                raise ValueError(f'Output file not found in dataset with ID: "{dataset_id}".')
-
-            # The series as the map layer shows it: without the rows tRIBS writes after the end of the run
-            df, units = read_basin_series(selected_out_file)
-            if variable not in df.columns:
-                raise ValueError(
-                    f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
-                    f'ID: "{dataset_id}".'
-                )
-            return df[BASIN_TIME_COLUMN], df[variable], units.get(variable)
-
-        time, variable_data, file_units = await session.run_sync(_get_mrf_or_rft_dataset, dataset, variable)
+        collection_path = await session.run_sync(_collection_path, dataset)
+        time, variable_data, file_units = await asyncio.to_thread(
+            _read_basin_series, collection_path, dataset.dataset_type, dataset_id, variable
+        )
         info = self._describe_timeseries_variable(dataset, variable, file_units=file_units)
 
         # The series for a plot, with values in display units and how to label it. What was asked for (dataset and
