@@ -453,6 +453,44 @@ describe("color scale", () => {
     expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { type: "sqrt" });
   });
 
+  it("shows the end in use again, and saves nothing, when an input is emptied or retyped without a change", async () => {
+    const dataset = makeValueLayer();
+    const colorScales = { [dataset.id]: { Nwt_mm: { max: 40 } } };
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.clear(screen.getByLabelText("Min")); // the data's end: nothing to give back
+    await userEvent.tab();
+    expect(screen.getByLabelText("Min")).toHaveValue("0");
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "40.0{Enter}");
+    expect(screen.getByLabelText("Max")).toHaveValue("40");
+    expect(setColorScale).not.toHaveBeenCalled();
+  });
+
+  it("does not keep a typed end the picked scale cannot use", async () => {
+    const dataset = makeValueLayer();
+    mockLayerValues = makeLayerValues(dataset.id, "Nwt_mm"); // smallest value above zero: 50
+    const colorScales = { [dataset.id]: { Nwt_mm: { type: "linear", max: 20 } } }; // under the log floor
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.selectOptions(scaleSelect(), "Log");
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { type: "log" });
+    expect(onColorScalesChange).toHaveBeenCalledWith({ Nwt_mm: { type: "log" } });
+  });
+
+  it("drops the message of a refused entry when the range changes", async () => {
+    const dataset = makeValueLayer();
+    const { rerender } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "100{Enter}");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    rerender(
+      <GraphicsWindowVisualsContext.Provider value={{ colorScales: { [dataset.id]: { Nwt_mm: { min: 10 } } } }}>
+        <LegendCard dataset={dataset} uniqueId="Nwt_mm" />
+      </GraphicsWindowVisualsContext.Provider>
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Min")).toHaveValue("10");
+  });
+
   it("reverses the ramp from the switch", async () => {
     const dataset = makeValueLayer();
     const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm" });
