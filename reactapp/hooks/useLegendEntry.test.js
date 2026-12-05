@@ -98,3 +98,14 @@ it("forwards ramp changes to the latest callback without re-registering", () => 
   expect(first).not.toHaveBeenCalled();
   expect(second).toHaveBeenCalledWith("viridis");
 });
+
+it("forwards color scale changes to the latest callback without re-registering", () => {
+  const first = jest.fn();
+  const second = jest.fn();
+  const { registerLegend, rerenderProbe } = renderProbe({ ...baseProps, onColorScalesChange: first });
+  rerenderProbe({ ...baseProps, onColorScalesChange: second });
+  expect(registerLegend).toHaveBeenCalledTimes(1);
+  registerLegend.mock.calls[0][1].onColorScalesChange({ Nwt: { type: "log" } });
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledWith({ Nwt: { type: "log" } });
+});
