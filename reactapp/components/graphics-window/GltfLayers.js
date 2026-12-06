@@ -170,7 +170,7 @@ const scaleShaders = new Map();
  * of zero.
  *
  * One shader per `key` (a variable of a dataset) and ramp: the scale is in its uniforms, which setScale changes
- * without the models being built again.
+ * without the models being built again. It is kept while a layer draws with it (see holdScaleShader).
  */
 export function getScaleShader(key, rampName, scale) {
   const shaderKey = `${key}:${rampName}`;
@@ -215,6 +215,29 @@ export function getScaleShader(key, rampName, scale) {
     );
   }
   return scaleShaders.get(shaderKey);
+}
+
+const scaleShaderUsers = new Map();
+
+/**
+ * Tell that a mesh layer draws with the scale shader of `key` and `rampName`. Returns the function that tells it
+ * no longer does: a shader no layer uses is destroyed (its ramp texture with it) and made again when next asked
+ * for. That is checked a moment later, so a layer that lets go and takes the shader again at once (it is mounted
+ * again, as React does twice in development) keeps it.
+ */
+export function holdScaleShader(key, rampName) {
+  const shaderKey = `${key}:${rampName}`;
+  scaleShaderUsers.set(shaderKey, (scaleShaderUsers.get(shaderKey) ?? 0) + 1);
+  return () => {
+    scaleShaderUsers.set(shaderKey, scaleShaderUsers.get(shaderKey) - 1);
+    setTimeout(() => {
+      if (scaleShaderUsers.get(shaderKey) > 0) return;
+      scaleShaderUsers.delete(shaderKey);
+      const shader = scaleShaders.get(shaderKey);
+      scaleShaders.delete(shaderKey);
+      if (shader && !shader.isDestroyed?.()) shader.destroy?.();
+    }, 0);
+  };
 }
 
 /** Give a shader made by getScaleShader another scale. */
@@ -278,12 +301,13 @@ const GltfLayer = ({ dataset }) => {
   const variable = shownVariable(dataset, visibleCZMLObject);
   const scale = useMemo(() => resolveColorScale(dataset, variable, colorScales), [dataset, variable, colorScales]);
   const scaled = scale.min !== undefined && !isPlainScale(scale);
-  const customShader = scaled
-    ? getScaleShader(`${dataset.id}:${variable.name}`, rampName, scale)
-    : getRampShader(rampName);
+  const scaleKey = scaled ? `${dataset.id}:${variable.name}` : null;
+  const customShader = scaleKey ? getScaleShader(scaleKey, rampName, scale) : getRampShader(rampName);
   useEffect(() => {
     if (scaled) setScale(customShader, scale);
   }, [scaled, customShader, scale]);
+  // The scale shader is this layer's while it draws with it, and is freed once no layer does
+  useEffect(() => (scaleKey ? holdScaleShader(scaleKey, rampName) : undefined), [scaleKey, rampName]);
 
   if (!enuMatrix) return null; // TODO: add warning icon to dataset to indicate issue
 

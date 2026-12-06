@@ -4,7 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
 import { makeMesh, makeStaticMesh, makeTimeSeriesMesh } from "config/tests/mocks/meshMock";
 import GltfLayer, {
-  desiredGltfUrl, getHillshadeShader, getRampShader, getScaleShader, scaleUniforms,
+  desiredGltfUrl, getHillshadeShader, getRampShader, getScaleShader, scaleUniforms, holdScaleShader,
 } from "./GltfLayers";
 
 const mockModelProps = {};
@@ -22,6 +22,9 @@ jest.mock("cesium", () => ({
     this.options = options;
     this.set = {};
     this.setUniform = (name, value) => { this.set[name] = value; };
+    this.destroyed = false;
+    this.isDestroyed = () => this.destroyed;
+    this.destroy = () => { this.destroyed = true; };
   },
   LightingModel: { UNLIT: "UNLIT" },
   TextureUniform: function TextureUniform(options) { this.options = options; },
@@ -199,6 +202,43 @@ describe("GltfLayer double buffering", () => {
     expect(shader.set).toMatchObject({ u_scaleType: 0, u_scaleMin: 2 });
     rerender(withScale({ type: "linear" })); // the plain scale
     expect(mockModelProps[url].customShader).toBe(getHillshadeShader());
+  });
+
+  it("frees a scale shader once no layer draws with it, and not one that is taken again at once", () => {
+    jest.useFakeTimers();
+    try {
+      const scale = { type: "sqrt", min: 0, max: 4, dataMin: 0, dataMax: 4, reversed: false };
+      const shader = getScaleShader("free:Nwt", "viridis", scale);
+      const first = holdScaleShader("free:Nwt", "viridis");
+      first();
+      const second = holdScaleShader("free:Nwt", "viridis"); // mounted again before the check
+      jest.runAllTimers();
+      expect(shader.isDestroyed()).toBe(false);
+      expect(getScaleShader("free:Nwt", "viridis", scale)).toBe(shader);
+      second();
+      jest.runAllTimers();
+      expect(shader.isDestroyed()).toBe(true);
+      expect(getScaleShader("free:Nwt", "viridis", scale)).not.toBe(shader); // made again when next asked for
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("frees the scale shader of a layer that is removed or goes back to the plain scale", () => {
+    jest.useFakeTimers();
+    try {
+      const dataset = makeTimeSeriesMesh();
+      const scales = { [dataset.id]: { Nwt: { type: "sqrt" } } };
+      const { unmount } = renderLayer(dataset, { [dataset.id]: "Nwt" }, T0, { [dataset.id]: "plasma" }, scales);
+      const shader = mockModelProps["/media/" + dataset.viz.variables[1].timesteps[0].url].customShader;
+      jest.runAllTimers();
+      expect(shader.isDestroyed()).toBe(false);
+      unmount();
+      jest.runAllTimers();
+      expect(shader.isDestroyed()).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("keeps one scale shader per variable and ramp", () => {
