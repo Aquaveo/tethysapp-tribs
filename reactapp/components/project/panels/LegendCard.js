@@ -1,5 +1,6 @@
 import PropTypes from "prop-types";
-import { useContext, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import Button from "react-bootstrap/Button";
 import Collapse from "react-bootstrap/Collapse";
 import Form from "react-bootstrap/Form";
 import { BsChevronDown, BsChevronRight } from "react-icons/bs";
@@ -12,7 +13,11 @@ import { datasetPropTypes } from "components/tree/propTypes";
 import { DATASET_VIZ_TYPES } from "constants/GraphicsWindowConstants";
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
 import useLayerValues from "hooks/useLayerValues";
-import { DEFAULT_RAMP, isDefaultRamp, rampOptions, rampStops, resolveRampName } from "lib/colorRamps";
+import { isDefaultRamp, rampOptions, rampStops, resolveRampName } from "lib/colorRamps";
+import {
+  LOG, changedSetting, colorScaleSetting, colorScaleSettings, isPlainScale, resolveColorScale, scaleTypesFor,
+  smallestPositive,
+} from "lib/colorScale";
 import { MAX_SCALE, MIN_SCALE, resolveColumns, SCALE_STEP, supportsColumns } from "lib/columns";
 import { formatValue } from "lib/formatValue";
 import { featureValue, findValueVariable, hasValues, rowIndexForTime, rowTime } from "lib/layerValues";
@@ -22,9 +27,7 @@ import { describeLayer, groupByTier, isLayerOf, variableLabel, variableUnits } f
 /** A select option with a swatch of the ramp's gradient in front of its label. */
 const RampOptionLabel = ({ value, label }) => {
   const stops = rampStops(value, 8);
-  const background = value !== DEFAULT_RAMP
-    ? `linear-gradient(to right, ${stops.map((stop) => `${stop.color} ${stop.offset * 100}%`).join(", ")})`
-    : "linear-gradient(to right, #1f3b8a, #4f9fd8, #9ad38b, #e9d36a, #ffffff)"; // the baked Topo Atlas ramp
+  const background = `linear-gradient(to right, ${stops.map((stop) => `${stop.color} ${stop.offset * 100}%`).join(", ")})`;
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
       <span
@@ -41,10 +44,78 @@ RampOptionLabel.propTypes = {
   label: PropTypes.string.isRequired,
 };
 
+/** An end of the color range as its input shows it: no more digits than tell it apart. */
+const rangeText = (value) => String(Number(value.toPrecision(6)));
+
+/**
+ * An end (the minimum or the maximum) of a layer's color range, typed in. The number is taken when the input is
+ * left or Enter is pressed: `onCommit(number)`, or `onCommit(null)` for an emptied input, which gives a typed end
+ * back to the data. `check(number)` returns what is wrong with a number that cannot be used; it is then written under
+ * the input, which goes back to the end in use.
+ */
+const RangeInput = ({ id, label, value, typed, check, onCommit }) => {
+  const [text, setText] = useState(rangeText(value));
+  const [error, setError] = useState(null);
+  // The end changes from outside too: another scale, a reset, the other variable
+  useEffect(() => {
+    setText(rangeText(value));
+    setError(null);
+  }, [value]);
+
+  const commit = () => {
+    const trimmed = text.trim();
+    const number = Number(trimmed);
+    const problem = trimmed === "" ? null : Number.isFinite(number) ? check(number) : "Type a number.";
+    setError(problem);
+    // The input shows the end in use again, whatever was typed: a taken number comes back as the new end
+    setText(rangeText(value));
+    if (problem) return;
+    if (trimmed === "") {
+      if (typed) onCommit(null);
+    } else if (number !== value) {
+      onCommit(number);
+    }
+  };
+
+  return (
+    <div style={{ flex: 1 }}>
+      <label htmlFor={id} style={{ fontSize: "0.85em" }}>{label}</label>
+      <Form.Control
+        id={id}
+        size="sm"
+        type="text"
+        inputMode="decimal"
+        value={text}
+        isInvalid={Boolean(error)}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+        }}
+      />
+      {error && (
+        <div role="alert" style={{ fontSize: "0.8em", color: "#dc3545" }}>{error}</div>
+      )}
+    </div>
+  );
+};
+
+RangeInput.propTypes = {
+  id: PropTypes.string.isRequired,
+  label: PropTypes.string.isRequired,
+  value: PropTypes.number.isRequired, // the end in use
+  typed: PropTypes.bool.isRequired, // whether it was typed in (else it is the data's)
+  check: PropTypes.func.isRequired,
+  onCommit: PropTypes.func.isRequired,
+};
+
 /**
  * One layer's legend in the global Legends panel: a collapsible card headed by the realization (if any) and the
  * dataset name, with the variable, the color scale (a ramp selector and browser-drawn scale for glTF meshes and
  * value layers, or the legend images written with the files), the units and the time step underneath.
+ *
+ * Under the bar of a glTF mesh or value layer are the controls of its color scale (see lib/colorScale): the type
+ * of scale, the ends of the color range and whether the ramp is reversed, per variable.
  */
 const LegendCard = ({
   dataset,
@@ -54,12 +125,13 @@ const LegendCard = ({
   variable,
   realizationName,
   onColorRampChange,
+  onColorScalesChange,
   onColumnsChange,
   defaultOpen = true,
 }) => {
   const TETHYS_MEDIA_URL = process.env.TETHYS_MEDIA_URL;
   const {
-    colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, setCZMLLayer, setActiveTimeSeries, pinnedCell,
+    colorRamps, setColorRamp, colorScales, setColorScale, meshClockTime, selectedCZMLPoint, setCZMLLayer, setActiveTimeSeries, pinnedCell,
     columns, setColumns,
   } = useContext(GraphicsWindowVisualsContext);
   const [open, setOpen] = useState(defaultOpen);
@@ -72,7 +144,6 @@ const LegendCard = ({
   const isValueLayer = hasValues(dataset);
   const picksRamp = isGltf || isValueLayer;
   const rampName = picksRamp ? resolveRampName(dataset, colorRamps) : null;
-  const drawsOwnLegend = isValueLayer || (isGltf && !isDefaultRamp(rampName));
   const options = useMemo(() => (picksRamp ? rampOptions(dataset) : []), [picksRamp, dataset]);
 
   // A value layer shows, of the selected variable, the row of the last time at or before the clock time: the
@@ -170,6 +241,35 @@ const LegendCard = ({
     variableName = uniqueId.split('_').slice(1).join("");
   }
   const unitsText = legendVariable ? variableUnits(legendVariable) : null;
+
+  // The color scale of the variable (see lib/colorScale). A glTF mesh on its default ramp with a plain scale keeps
+  // the colors and the legend image written with its files; every other mesh, and every value layer, is drawn
+  // from the scale.
+  const scale = useMemo(
+    () => resolveColorScale(dataset, picksRamp ? legendVariable : null, colorScales, smallestPositive(layerValues)),
+    [dataset, picksRamp, legendVariable, colorScales, layerValues]
+  );
+  const hasScale = picksRamp && scale.min !== undefined;
+  const drawsOwnLegend = isValueLayer || (isGltf && !(isDefaultRamp(rampName) && isPlainScale(scale)));
+  const scaleTypes = hasScale ? scaleTypesFor(legendVariable) : [];
+
+  // Applied to the map right away, and saved on the dataset with the scales of its other variables
+  const changeScale = (change) => {
+    const name = legendVariable.name;
+    const setting = changedSetting(colorScaleSetting(dataset, name, colorScales), change);
+    // An end the scale cannot use (it leaves no range, or is not above zero on a log scale) is not kept: it
+    // would come back, unseen, with a later change
+    const used = resolveColorScale(
+      dataset, legendVariable, { [dataset.id]: { [name]: setting } }, smallestPositive(layerValues)
+    );
+    if (!used.minEdited) delete setting.min;
+    if (!used.maxEdited) delete setting.max;
+    setColorScale?.(dataset.id, name, setting);
+    onColorScalesChange?.({ ...colorScaleSettings(dataset, colorScales), [name]: setting });
+  };
+  const aboveZero = (value) => (scale.type === LOG && value <= 0 ? "A log scale needs a value above zero." : null);
+  const checkMin = (value) => aboveZero(value) ?? (value < scale.max ? null : "Min must be below max.");
+  const checkMax = (value) => aboveZero(value) ?? (value > scale.min ? null : "Max must be above min.");
   const shownTime = subtitle ?? valueTime;
   const subtitleText = shownTime ? formatTimestepTime(shownTime) ?? shownTime : null;
 
@@ -239,8 +339,7 @@ const LegendCard = ({
             {drawsOwnLegend && (
               <GltfLegend
                 rampName={rampName}
-                min={legendVariable?.min ?? undefined}
-                max={legendVariable?.max ?? undefined}
+                scale={scale}
                 variableName={legendVariable?.name}
                 marker={markedValue ?? undefined}
                 ticks={otherValues}
@@ -278,6 +377,61 @@ const LegendCard = ({
               <div data-testid="legend-marked-value" style={{ fontSize: "0.85em", marginTop: "0.25rem" }}>
                 {isGltf ? "Selected cell" : "Selected feature"}: {formatValue(markedValue)}
                 {unitsText ? ` ${unitsText}` : ""}
+              </div>
+            )}
+            {hasScale && (
+              <div className="mt-2" data-testid="legend-scale">
+                <div style={{ display: "flex", alignItems: "flex-end", gap: "0.5rem" }}>
+                  <div style={{ flex: 1 }}>
+                    <label htmlFor={`color-scale-${dataset.id}`} style={{ fontSize: "0.85em" }}>Scale</label>
+                    <Form.Select
+                      id={`color-scale-${dataset.id}`}
+                      size="sm"
+                      value={scale.type}
+                      onChange={(event) => changeScale({ type: event.target.value })}
+                    >
+                      {scaleTypes.map(({ value, label }) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </Form.Select>
+                  </div>
+                  <Form.Check
+                    type="switch"
+                    id={`color-scale-reversed-${dataset.id}`}
+                    label="Reverse"
+                    checked={scale.reversed}
+                    onChange={(event) => changeScale({ reversed: event.target.checked })}
+                    style={{ fontSize: "0.85em" }}
+                  />
+                </div>
+                <div className="mt-1" style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
+                  <RangeInput
+                    id={`color-scale-min-${dataset.id}`}
+                    label="Min"
+                    value={scale.min}
+                    typed={scale.minEdited}
+                    check={checkMin}
+                    onCommit={(min) => changeScale({ min })}
+                  />
+                  <RangeInput
+                    id={`color-scale-max-${dataset.id}`}
+                    label="Max"
+                    value={scale.max}
+                    typed={scale.maxEdited}
+                    check={checkMax}
+                    onCommit={(max) => changeScale({ max })}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline-secondary"
+                    title="Use the range of the data"
+                    disabled={!scale.minEdited && !scale.maxEdited}
+                    onClick={() => changeScale({ min: null, max: null })}
+                    style={{ marginTop: "1.45rem" }}
+                  >
+                    Reset
+                  </Button>
+                </div>
               </div>
             )}
             {hasColumns && (
@@ -339,6 +493,8 @@ LegendCard.propTypes = {
     max: PropTypes.number,
   }),
   onColorRampChange: PropTypes.func,
+  // saves the color scales of the dataset's variables: ({ [variable name]: { type, min, max, reversed } }) => {}
+  onColorScalesChange: PropTypes.func,
   onColumnsChange: PropTypes.func, // saves the 3D column setting of node output: ({ enabled, scale }) => {}
   defaultOpen: PropTypes.bool,
 };

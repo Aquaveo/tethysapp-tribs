@@ -56,7 +56,7 @@ const colorOf = (primitive) => primitive.appearance.material.uniforms.color.toBy
 async function renderColumns(props = {}, scene = makeScene()) {
   useCesium.mockReturnValue({ scene });
   const dataSource = makeDataSource();
-  const defaults = { dataSource, values, row: 0, rampName: "white_blue", variable, scale: 1, show: true };
+  const defaults = { dataSource, values, row: 0, rampName: "white_blue", colorScale: variable, scale: 1, show: true };
   const utils = render(<NodeColumns {...defaults} {...props} />);
   // the columns are built once the terrain under them has been read
   await act(async () => {
@@ -115,6 +115,18 @@ it("follows the row shown, the ramp and the height scale without building the co
   expect(colorOf(first)).not.toEqual([0, 0, 255, 255]);
   expect(scene.added).toEqual([first, second]);
   expect(sampleTerrainMostDetailed).toHaveBeenCalledTimes(1);
+});
+
+it("is as tall as its value is far up the color scale, with a stub for zero on a log scale", async () => {
+  /** The height of node 42's column drawn with `props`. */
+  const heightWith = async (props) => {
+    const { columns } = await renderColumns(props);
+    return heightOf(columns[0]);
+  };
+  const linear = await heightWith({ row: 1 }); // node 42 = 50 of 0..100
+  expect(await heightWith({ colorScale: { type: "sqrt", min: 0, max: 100 }, row: 1 })).toBeGreaterThan(linear + 1);
+  const stub = await heightWith({ values: null });
+  expect(await heightWith({ colorScale: { type: "log", min: 1, max: 100 } })).toBeCloseTo(stub, 5); // row 0: 0
 });
 
 it("leaves a gray stub at a node without a value and while the layer has no values", async () => {
@@ -189,7 +201,7 @@ it("adds no columns when it is removed before the terrain has been read", async 
   const scene = makeScene();
   useCesium.mockReturnValue({ scene });
   const { unmount } = render(
-    <NodeColumns dataSource={makeDataSource()} values={values} row={0} rampName="white_blue" variable={variable} show />
+    <NodeColumns dataSource={makeDataSource()} values={values} row={0} rampName="white_blue" colorScale={variable} show />
   );
   unmount();
   await act(async () => {

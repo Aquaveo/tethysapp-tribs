@@ -23,9 +23,11 @@ jest.mock("hooks/useLayerValues", () => ({
 }));
 
 function renderCard({
-  dataset, colorRamps = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null, columns = {},
-  ...props
+  dataset, colorRamps = {}, colorScales = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null,
+  columns = {}, ...props
 }) {
+  const setColorScale = jest.fn();
+  const onColorScalesChange = jest.fn();
   const setColorRamp = jest.fn();
   const setCZMLLayer = jest.fn();
   const setActiveTimeSeries = jest.fn();
@@ -35,19 +37,23 @@ function renderCard({
   const utils = render(
     <GraphicsWindowVisualsContext.Provider
       value={{
-        colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, pinnedCell, setCZMLLayer, setActiveTimeSeries,
-        columns, setColumns,
+        colorRamps, setColorRamp, colorScales, setColorScale, meshClockTime, selectedCZMLPoint, pinnedCell,
+        setCZMLLayer, setActiveTimeSeries, columns, setColumns,
       }}
     >
       <LegendCard
         dataset={dataset}
         onColorRampChange={onColorRampChange}
+        onColorScalesChange={onColorScalesChange}
         onColumnsChange={onColumnsChange}
         {...props}
       />
     </GraphicsWindowVisualsContext.Provider>
   );
-  return { ...utils, setColorRamp, onColorRampChange, setCZMLLayer, setActiveTimeSeries, setColumns, onColumnsChange };
+  return {
+    ...utils, setColorRamp, onColorRampChange, setColorScale, onColorScalesChange, setCZMLLayer, setActiveTimeSeries,
+    setColumns, onColumnsChange,
+  };
 }
 
 beforeEach(() => {
@@ -368,6 +374,171 @@ describe("picking the variable on the legend", () => {
     renderCard({ dataset, uniqueId: "Nwt_mm" });
     expect(screen.queryByLabelText("Variable")).not.toBeInTheDocument();
     expect(screen.getByTestId("legend-variable")).toHaveTextContent("Nwt");
+  });
+});
+
+describe("color scale", () => {
+  const tickLabels = () => screen.getAllByTestId("gltf-legend-tick").map((el) => el.textContent);
+  const scaleSelect = () => screen.getByLabelText("Scale");
+
+  it("offers the scale, its range and the reversed ramp for a value layer, linear over the data by default", () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" }); // 0 .. 100 mm
+    expect(scaleSelect()).toHaveValue("linear");
+    expect(screen.getByLabelText("Min")).toHaveValue("0");
+    expect(screen.getByLabelText("Max")).toHaveValue("100");
+    expect(screen.getByLabelText("Reverse")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+  });
+
+  it("starts a rate that is never negative on a square root scale", () => {
+    const layer = makeValueLayer();
+    const [first, ...others] = layer.viz.variables;
+    const dataset = { ...layer, viz: { ...layer.viz, variables: [{ ...first, units: "mm/hr" }, ...others] } };
+    renderCard({ dataset, uniqueId: "Nwt_mm" });
+    expect(scaleSelect()).toHaveValue("sqrt");
+  });
+
+  it("applies a newly picked scale right away and saves it with those of the dataset's other variables", async () => {
+    const dataset = { ...makeValueLayer(), attributes: { color_scales: { Srf_mm: { type: "sqrt" } } } };
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.selectOptions(scaleSelect(), "Log");
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { type: "log" });
+    expect(onColorScalesChange).toHaveBeenCalledWith({ Srf_mm: { type: "sqrt" }, Nwt_mm: { type: "log" } });
+  });
+
+  it("draws the legend by the scale of this session, over the one saved on the dataset", () => {
+    const dataset = { ...makeValueLayer(), attributes: { color_scales: { Nwt_mm: { type: "sqrt" } } } };
+    const { unmount } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    expect(tickLabels()).toEqual(["0.00", "6.25", "25.00", "56.25", "100.00"]);
+    unmount();
+    renderCard({ dataset, uniqueId: "Nwt_mm", colorScales: { [dataset.id]: { Nwt_mm: { type: "linear", max: 40 } } } });
+    expect(tickLabels()).toEqual(["0.00", "10.00", "20.00", "30.00", "40.00"]);
+    expect(screen.getByLabelText("Max")).toHaveValue("40");
+    expect(screen.getByRole("button", { name: "Reset" })).toBeEnabled();
+  });
+
+  it("takes a typed minimum and maximum when the input is left or Enter is pressed", async () => {
+    const dataset = makeValueLayer();
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "40{Enter}");
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { max: 40 });
+    expect(onColorScalesChange).toHaveBeenLastCalledWith({ Nwt_mm: { max: 40 } });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "2.5");
+    await userEvent.tab();
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { min: 2.5 });
+  });
+
+  it("refuses an end that leaves no range, or is not a number, and says why", async () => {
+    const { setColorScale } = renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "100{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Min must be below max.");
+    expect(screen.getByLabelText("Min")).toHaveValue("0"); // back to the end in use
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "lots{Enter}");
+    expect(screen.getByText("Type a number.")).toBeInTheDocument();
+    expect(setColorScale).not.toHaveBeenCalled();
+  });
+
+  it("gives a typed end back to the data when its input is emptied, and both with Reset", async () => {
+    const dataset = makeValueLayer();
+    const colorScales = { [dataset.id]: { Nwt_mm: { type: "sqrt", min: 5, max: 40 } } };
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.tab();
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { type: "sqrt", max: 40 });
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { type: "sqrt" });
+  });
+
+  it("shows the end in use again, and saves nothing, when an input is emptied or retyped without a change", async () => {
+    const dataset = makeValueLayer();
+    const colorScales = { [dataset.id]: { Nwt_mm: { max: 40 } } };
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.clear(screen.getByLabelText("Min")); // the data's end: nothing to give back
+    await userEvent.tab();
+    expect(screen.getByLabelText("Min")).toHaveValue("0");
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "40.0{Enter}");
+    expect(screen.getByLabelText("Max")).toHaveValue("40");
+    expect(setColorScale).not.toHaveBeenCalled();
+  });
+
+  it("does not keep a typed end the picked scale cannot use", async () => {
+    const dataset = makeValueLayer();
+    mockLayerValues = makeLayerValues(dataset.id, "Nwt_mm"); // smallest value above zero: 50
+    const colorScales = { [dataset.id]: { Nwt_mm: { type: "linear", max: 20 } } }; // under the log floor
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.selectOptions(scaleSelect(), "Log");
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { type: "log" });
+    expect(onColorScalesChange).toHaveBeenCalledWith({ Nwt_mm: { type: "log" } });
+  });
+
+  it("drops the message of a refused entry when the range changes", async () => {
+    const dataset = makeValueLayer();
+    const { rerender } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "100{Enter}");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    rerender(
+      <GraphicsWindowVisualsContext.Provider value={{ colorScales: { [dataset.id]: { Nwt_mm: { min: 10 } } } }}>
+        <LegendCard dataset={dataset} uniqueId="Nwt_mm" />
+      </GraphicsWindowVisualsContext.Provider>
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Min")).toHaveValue("10");
+  });
+
+  it("reverses the ramp from the switch", async () => {
+    const dataset = makeValueLayer();
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.click(screen.getByLabelText("Reverse"));
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { reversed: true });
+  });
+
+  it("starts a log scale at the smallest value above zero the layer has, with a swatch for zero", () => {
+    const dataset = makeValueLayer();
+    mockLayerValues = makeLayerValues(dataset.id, "Nwt_mm"); // 0, 50 and 100
+    renderCard({ dataset, uniqueId: "Nwt_mm", colorScales: { [dataset.id]: { Nwt_mm: { type: "log" } } } });
+    expect(screen.getByLabelText("Min")).toHaveValue("50");
+    expect(screen.getByTestId("gltf-legend-zero")).toBeInTheDocument();
+  });
+
+  it("does not offer log for a variable with negative values, and refuses a log minimum at zero", async () => {
+    const dataset = makeTimeSeriesMesh();
+    const negative = { ...dataset.viz.variables[1], min: -1.5 };
+    const { unmount } = renderCard({ dataset, uniqueId: "Nwt", variable: negative });
+    expect(Array.from(scaleSelect().options).map((option) => option.value)).toEqual(["linear", "sqrt"]);
+    unmount();
+    const layer = makeValueLayer();
+    renderCard({ dataset: layer, uniqueId: "Nwt_mm", colorScales: { [layer.id]: { Nwt_mm: { type: "log" } } } });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "0{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("A log scale needs a value above zero.");
+  });
+
+  it("draws its own legend for a mesh on its default ramp once its scale is not the plain one", () => {
+    const dataset = makeTimeSeriesMesh();
+    const variable = dataset.viz.variables[1]; // Nwt: 1.5 .. 3.5
+    const props = { dataset, uniqueId: "Nwt", legendUrls: [variable.timesteps[0].legend], variable };
+    const { unmount } = renderCard(props);
+    expect(screen.queryByTestId("gltf-legend")).not.toBeInTheDocument(); // the image written with the files
+    expect(scaleSelect()).toHaveValue("linear");
+    unmount();
+    renderCard({ ...props, colorScales: { [dataset.id]: { Nwt: { reversed: true } } } });
+    expect(screen.getByTestId("gltf-legend")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Legend$/ })).not.toBeInTheDocument();
+  });
+
+  it("has no scale controls for a variable without a range, or a layer that is not colored in the browser", () => {
+    const dataset = makeTimeSeriesMesh();
+    const { unmount } = renderCard({ dataset, uniqueId: "Mu", variable: { name: "Mu", label: "Mu" } });
+    expect(screen.queryByTestId("legend-scale")).not.toBeInTheDocument();
+    unmount();
+    renderCard({ dataset: { id: "w1", name: "Raster", viz: { type: "wms", legend: [] } }, uniqueId: "w1" });
+    expect(screen.queryByTestId("legend-scale")).not.toBeInTheDocument();
   });
 });
 
