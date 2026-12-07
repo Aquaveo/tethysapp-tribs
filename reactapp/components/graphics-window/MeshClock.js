@@ -29,25 +29,31 @@ const MeshClock = () => {
   const seriesRef = useRef(activeTimeSeries);
   const lastIndexRef = useRef(-1);
   const lastPublishRef = useRef(0); // wall time the exact clock time was last published at
+  // The series the clock last ran over, and the time and speed it had then: where a clock that is taken back goes on
+  const lastTickRef = useRef({ series: null, time: null, multiplier: null });
   seriesRef.current = activeTimeSeries;
 
-  // (Re)initialize the clock to a variable's range, looping, one time step per ~0.5 s of wall time.
-  // Playback is never started here: the user starts and stops it with the animation widget.
-  const applySeries = useCallback((series) => {
+  // (Re)initialize the clock to a variable's range, looping, one time step per ~0.5 s of wall time. A variable
+  // that becomes the active one starts at its beginning, paused: playback is never started here, the user starts
+  // and stops it with the animation widget. A clock that is taken back (`resume`: the time and speed it had) goes
+  // on from there, playing or not as it was.
+  const applySeries = useCallback((series, resume = null) => {
     const clock = viewer.clock;
     const startTime = JulianDate.fromIso8601(series.start);
     const stopTime = JulianDate.fromIso8601(series.stop);
+    const time = resume?.time ?? startTime;
     clock.startTime = startTime;
     clock.stopTime = stopTime;
-    clock.currentTime = JulianDate.clone(startTime);
+    clock.currentTime = JulianDate.clone(time);
     clock.clockRange = ClockRange.LOOP_STOP;
     clock.clockStep = ClockStep.SYSTEM_CLOCK_MULTIPLIER;
-    clock.multiplier = series.multiplier;
-    clock.shouldAnimate = false;
+    clock.multiplier = Number.isFinite(resume?.multiplier) ? resume.multiplier : series.multiplier;
+    if (!resume) clock.shouldAnimate = false;
     viewer.timeline?.zoomTo(startTime, stopTime);
-    lastIndexRef.current = 0;
-    setMeshClockTime(JulianDate.toDate(startTime).getTime());
-    setClockTime(JulianDate.toDate(startTime).getTime());
+    const ms = JulianDate.toDate(time).getTime();
+    lastIndexRef.current = resume ? timestepIndexForTime(series.variable, ms) : 0;
+    setMeshClockTime(ms);
+    setClockTime(ms);
   }, [viewer, setMeshClockTime]);
 
   useEffect(() => {
@@ -66,12 +72,17 @@ const MeshClock = () => {
     const onTick = (clock) => {
       const series = seriesRef.current;
       if (!series?.variable) return;
-      // Cesium gives the viewer's clock to a CZML document that has one when it loads (station data, even while
-      // hidden), which can be after the clock was set up here. The active variable takes the clock back.
+      // Cesium gives the viewer's clock to a CZML document that has one when it loads (station data, when it is
+      // first shown), which can be while the active variable plays. The variable takes the clock back, and goes on
+      // from where it was.
+      const last = lastTickRef.current;
       if (series.start && series.stop && !hasRange(viewer.clock, series)) {
-        applySeries(series);
+        applySeries(series, last.series === series && last.time ? last : null);
         return;
       }
+      last.series = series;
+      last.time = JulianDate.clone(clock.currentTime, last.time ?? undefined);
+      last.multiplier = clock.multiplier;
       const ms = JulianDate.toDate(clock.currentTime).getTime();
       const now = Date.now();
       if (now - lastPublishRef.current >= CLOCK_TIME_INTERVAL_MS) {
