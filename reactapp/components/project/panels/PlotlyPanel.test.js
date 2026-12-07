@@ -11,7 +11,7 @@ import { SERIES_CACHE_MS, clearSeriesCache } from "lib/seriesCache";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import PlotlyPanel, {
   SPINNER_DELAY_MS, TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotColumns, plotTimeBar, plotTimeRange,
-  plotTimes, reframedLayout, seriesTitles, showLegend,
+  plotTimes, plotValueRange, reframedLayout, seriesTitles, showLegend,
 } from "./PlotlyPanel";
 
 // A plotted graph div as Plotly leaves it: the plot area starts 85px in (a long y-axis title, say)
@@ -53,6 +53,7 @@ jest.mock("react-plotly.js", () => function PlotMock(props) {
 
 afterEach(() => {
   delete FAKE_GRAPH_DIV._fullLayout.xaxis; // a zoom a test left on the plot
+  delete FAKE_GRAPH_DIV._fullLayout.yaxis;
   clearSeriesCache(); // the series a test received: the mock datasets share their ids
   mockBackendAfterEach();
   act(() => setClockTime(null));
@@ -162,6 +163,142 @@ describe("PlotlyPanel", () => {
     expect(screen.getByTestId("plot")).toHaveAttribute("data-ytype", "log");
     await user.click(screen.getByRole("button", { name: "Plot settings" }));
     expect(screen.getByText("Y Axis Scale: Log")).toBeInTheDocument();
+  });
+
+  describe("on a square root scale", () => {
+    /** A basin plot of 0, 1, 4 and 6.25 mm/hr with the scale picked in the settings menu. */
+    async function renderRootPlot() {
+      const user = userEvent.setup();
+      const mrf = makeMrfDataset();
+      const view = await renderPanel(mrf, "MAP", `polygon_1 [${mrf.id}]`);
+      await view.server.nextMessage;
+      await act(async () => {
+        view.server.send(JSON.stringify({
+          action: { id: newUUID(), type: view.backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: [1, 2, 3, 4], y: [0, 1, 4, 6.25], dataset_id: mrf.id, name: "MAP" },
+        }));
+      });
+      const pickScale = async (current, next) => {
+        await user.click(screen.getByRole("button", { name: "Plot settings" }));
+        await user.click(screen.getByText(`Y Axis Scale: ${current}`));
+        await user.click(screen.getByRole("menuitemradio", { name: next }));
+      };
+      await pickScale("Linear", "Square root");
+      return { ...view, user, mrf, pickScale };
+    }
+
+    /** The labels of the ticks the layout has from one place on the y axis to another (roots). */
+    const ticksBetween = (low, high) => {
+      const { tickvals, ticktext } = mockLastLayout.yaxis;
+      return ticktext.filter((text, i) => tickvals[i] >= low - 1e-9 && tickvals[i] <= high + 1e-9);
+    };
+
+    it("draws the series at the roots of its values on a linear axis, and names the scale in the menu", async () => {
+      const { user } = await renderRootPlot();
+      expect(mockLastData[0].y).toEqual([0, 1, 2, 2.5]);
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-ytype", "linear"); // Plotly has no such axis
+      await user.click(screen.getByRole("button", { name: "Plot settings" }));
+      expect(screen.getByText("Y Axis Scale: Square root")).toBeInTheDocument();
+    });
+
+    it("labels the ticks with the values, and tells the value, to six digits, in the hover label", async () => {
+      await renderRootPlot();
+      expect(mockLastLayout.yaxis.tickmode).toBe("array");
+      expect(ticksBetween(0, 2.5)).toEqual(["0", "0.25", "1", "2.25", "4", "6.25"]); // at 0, 0.5, 1... 2.5
+      expect(mockLastData[0].customdata).toEqual([0, 1, 4, 6.25]);
+      expect(mockLastData[0].hovertemplate).toBe("(%{x}, %{customdata:.6~r})<extra></extra>");
+    });
+
+    it("has the ticks beyond both ends too, at the same spacing, for a plot that is dragged to pan", async () => {
+      await renderRootPlot();
+      expect(ticksBetween(2.6, 5)).toEqual(["9", "12.25", "16", "20.25", "25"]);
+      expect(ticksBetween(-2.5, -0.1)).toEqual(["-6.25", "-4", "-2.25", "-1", "-0.25"]);
+      expect(mockLastLayout.yaxis.tickvals).toHaveLength(16);
+    });
+
+    it("labels the ticks of what the axis shows after a zoom, and leaves the zoom as it is", async () => {
+      await renderRootPlot();
+      Object.assign(mockLastLayout.yaxis, { range: [1.5, 1.6], autorange: false }); // as Plotly leaves the layout
+      act(() => {
+        FAKE_GRAPH_DIV._fullLayout.yaxis = { range: [1.5, 1.6] }; // and the axis: roots
+        mockRelayout();
+      });
+      expect(ticksBetween(1.5, 1.6)).toEqual(["2.25", "2.31", "2.372", "2.434", "2.496", "2.56"]);
+      expect(mockLastLayout.yaxis).toMatchObject({ range: [1.5, 1.6], autorange: false });
+    });
+
+    it("labels the ticks from the series when the scale is picked, not from the range another scale left", async () => {
+      const { pickScale } = await renderRootPlot();
+      await pickScale("Square root", "Linear");
+      act(() => {
+        FAKE_GRAPH_DIV._fullLayout.yaxis = { range: [3, 4] }; // a zoom on the linear axis: values, not roots
+        mockRelayout();
+      });
+      await pickScale("Linear", "Square root");
+      expect(ticksBetween(0, 2.5)).toEqual(["0", "0.25", "1", "2.25", "4", "6.25"]);
+    });
+
+    it("changes nothing when the scale in use is picked again: the zoom stays", async () => {
+      const { pickScale } = await renderRootPlot();
+      const axis = mockLastLayout.yaxis;
+      Object.assign(axis, { range: [0.5, 2], autorange: false });
+      await pickScale("Square root", "Square root");
+      expect(mockLastLayout.yaxis).toBe(axis);
+      expect(mockLastLayout.yaxis).toMatchObject({ range: [0.5, 2], autorange: false, tickmode: "array" });
+    });
+
+    it("draws no line, without failing, for a reply that has no values", async () => {
+      const { server, backend, mrf } = await renderRootPlot();
+      await act(async () => {
+        server.send(JSON.stringify({
+          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: [1, 2, 3], dataset_id: mrf.id, name: "MAP" },
+        }));
+      });
+      expect(mockLastData[0].y).toEqual([]);
+    });
+
+    it("keeps the y axis Plotly wrote a zoom into while only the time bar moves", async () => {
+      await renderRootPlot();
+      const axis = mockLastLayout.yaxis;
+      Object.assign(axis, { range: [0.5, 2], autorange: false }); // as Plotly leaves the layout after a zoom
+      act(() => setClockTime(Date.UTC(2004, 5, 1, 2)));
+      expect(mockLastLayout.yaxis).toBe(axis);
+      expect(mockLastLayout.yaxis.range).toEqual([0.5, 2]);
+    });
+
+    it("frames the series again and gives Plotly its own ticks back when another scale is picked", async () => {
+      const { pickScale } = await renderRootPlot();
+      Object.assign(mockLastLayout.yaxis, { range: [0.5, 2], autorange: false });
+      await pickScale("Square root", "Log");
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-ytype", "log");
+      expect(mockLastData[0].y).toEqual([0, 1, 4, 6.25]);
+      expect(mockLastData[0].customdata).toBeUndefined();
+      expect(mockLastData[0].hovertemplate).toBeUndefined();
+      expect(mockLastLayout.yaxis).toMatchObject({ autorange: true });
+      expect(mockLastLayout.yaxis.range).toBeUndefined(); // a range in roots means nothing on a log axis
+      expect(mockLastLayout.yaxis.tickvals).toBeUndefined();
+      expect(mockLastLayout.yaxis.tickmode).toBeUndefined();
+    });
+
+    it("draws a value below zero at its root below zero, and a missing one as a gap", async () => {
+      const { server, backend, mrf } = await renderRootPlot();
+      await act(async () => {
+        server.send(JSON.stringify({
+          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: [1, 2, 3], y: [-4, null, 9], dataset_id: mrf.id, name: "MAP" },
+        }));
+      });
+      expect(mockLastData[0].y).toEqual([-2, null, 3]);
+      expect(ticksBetween(-2, 3)).toEqual(["-4", "-1", "0", "1", "4", "9"]);
+    });
+
+    it("reads what the y axis of a plotted graph div shows, and nothing before a draw", () => {
+      expect(plotValueRange({ _fullLayout: { yaxis: { range: [2, -1] } } })).toEqual([-1, 2]);
+      expect(plotValueRange({ _fullLayout: { yaxis: { range: ["a", 2] } } })).toBeNull();
+      expect(plotValueRange({ _fullLayout: {} })).toBeNull();
+      expect(plotValueRange(null)).toBeNull();
+    });
   });
 
   it("opens the dataset's Variables panel from the settings menu", async () => {
