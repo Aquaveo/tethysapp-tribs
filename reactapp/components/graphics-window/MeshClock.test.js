@@ -142,6 +142,63 @@ describe("MeshClock", () => {
     expect(setMeshClockTime).toHaveBeenCalledWith(Date.UTC(2004, 5, 1, 0));
   });
 
+  it("goes on from the time and speed it had, still playing, when it takes the clock back", () => {
+    const viewer = makeViewer();
+    const { setMeshClockTime } = renderClock(viewer, series);
+    const clock = viewer.clock;
+    const onTick = clock.onTick.addEventListener.mock.calls[0][0];
+    // the user plays the variable, slower than it starts out
+    clock.currentTime = JulianDate.fromIso8601("2004-06-01T10:00:00Z");
+    clock.multiplier = 3600;
+    clock.shouldAnimate = true;
+    onTick(clock);
+    // a station layer is shown for the first time: Cesium gives the clock to its document (not whether it plays)
+    clock.startTime = JulianDate.fromIso8601("1990-01-01T00:00:00Z");
+    clock.stopTime = JulianDate.fromIso8601("2020-01-01T00:00:00Z");
+    clock.currentTime = JulianDate.fromIso8601("1990-01-01T00:00:00Z");
+    clock.multiplier = 1;
+    setMeshClockTime.mockClear();
+
+    onTick(clock);
+
+    expect(JulianDate.equals(clock.startTime, JulianDate.fromIso8601(series.start))).toBe(true);
+    expect(JulianDate.equals(clock.stopTime, JulianDate.fromIso8601(series.stop))).toBe(true);
+    expect(JulianDate.toIso8601(clock.currentTime, 0)).toBe("2004-06-01T10:00:00Z");
+    expect(clock.multiplier).toBe(3600);
+    expect(clock.shouldAnimate).toBe(true);
+    expect(setMeshClockTime).toHaveBeenCalledWith(Date.UTC(2004, 5, 1, 10));
+    expect(getClockTime()).toBe(Date.UTC(2004, 5, 1, 10));
+    // and it knows the time step it is in: the next tick in that step publishes nothing
+    setMeshClockTime.mockClear();
+    clock.currentTime = JulianDate.fromIso8601("2004-06-01T11:00:00Z");
+    onTick(clock);
+    expect(setMeshClockTime).not.toHaveBeenCalled();
+  });
+
+  it("starts another variable at its beginning, paused, whatever time the one before was at", () => {
+    const viewer = makeViewer();
+    const setMeshClockTime = jest.fn();
+    const { rerender } = renderClock(viewer, series, setMeshClockTime);
+    const clock = viewer.clock;
+    const onTick = clock.onTick.addEventListener.mock.calls[0][0];
+    clock.currentTime = JulianDate.fromIso8601("2004-06-01T10:00:00Z");
+    clock.shouldAnimate = true;
+    onTick(clock);
+    const other = makeActiveTimeSeries(dataset, findVariable(dataset, "Nwt"));
+    rerender(
+      <GraphicsWindowVisualsContext.Provider value={{ activeTimeSeries: other, setMeshClockTime }}>
+        <MeshClock />
+      </GraphicsWindowVisualsContext.Provider>
+    );
+    expect(JulianDate.equals(clock.currentTime, JulianDate.fromIso8601(other.start))).toBe(true);
+    expect(clock.shouldAnimate).toBe(false);
+    // and when the clock is then taken from it before it ticked: its beginning again, not the other's time
+    clock.stopTime = JulianDate.fromIso8601("2020-01-01T00:00:00Z");
+    clock.currentTime = JulianDate.fromIso8601("2004-06-01T10:00:00Z");
+    onTick(clock);
+    expect(JulianDate.equals(clock.currentTime, JulianDate.fromIso8601(other.start))).toBe(true);
+  });
+
   it("stops animating when there is no active time series and removes its listener on unmount", () => {
     const viewer = makeViewer();
     viewer.clock.shouldAnimate = true;
