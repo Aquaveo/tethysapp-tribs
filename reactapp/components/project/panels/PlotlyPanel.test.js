@@ -479,8 +479,28 @@ describe("PlotlyPanel", () => {
         mockRelayout();
       });
       const drawnHours = () => Array.from(mockLastData[0].x, (time) => (time - start) / HOUR);
-      return { ...view, showHours, drawnHours };
+      return { ...view, mrf, showHours, drawnHours };
     }
+
+    it("keeps the tool picked in the toolbar through a pan, the time bar's moves and a new series", async () => {
+      const { showHours, server, backend, mrf } = await renderLongSeries();
+      expect(mockLastLayout.dragmode).toBeUndefined(); // Plotly's default, box zoom
+      act(() => mockRelayout({ dragmode: "pan" }));
+      expect(mockLastLayout.dragmode).toBe("pan");
+      await showHours(100, 5000); // a pan: the series is thinned again, so the plot is drawn again
+      expect(mockLastLayout.dragmode).toBe("pan");
+      act(() => setClockTime(Date.UTC(2004, 5, 2))); // playback moves the time bar
+      expect(mockLastLayout.dragmode).toBe("pan");
+      await act(async () => {
+        server.send(JSON.stringify({
+          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES },
+          payload: { x: [0, 1], y: [1, 2], dataset_id: mrf.id, name: "MDGW" },
+        }));
+      });
+      expect(mockLastLayout.dragmode).toBe("pan");
+      act(() => mockRelayout({ dragmode: "zoom" }));
+      expect(mockLastLayout.dragmode).toBe("zoom");
+    });
 
     it("is drawn as SVG like a short one: Plotly's WebGL trace hangs on hover from 100,000 points on", async () => {
       await renderLongSeries();
