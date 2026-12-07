@@ -98,6 +98,34 @@ it("stands a column on the terrain at each node, as tall and as colored as the n
   expect(low.show).toBe(true);
 });
 
+it("sizes the column of a layer's only node from the extent of the layer, and does not build it again for an equal extent", async () => {
+  // an outlet, in a basin 0.1 degrees of latitude long: half its 11.1 km diagonal stands in for the spread
+  const scene = makeScene();
+  useCesium.mockReturnValue({ scene });
+  const outletOnly = makeDataSource().entities.values.filter((entity) => entity.id.startsWith("point_1656"));
+  const props = {
+    dataSource: { entities: { values: outletOnly } },
+    values, row: 0, rampName: "white_blue", colorScale: variable, scale: 1, show: true,
+  };
+  const extent = [-106.5, 34.3, -106.5, 34.4];
+  const view = render(<NodeColumns {...props} extent={extent} />);
+  await waitFor(() => expect(scene.added).toHaveLength(1));
+  await waitFor(() => expect(scene.requestRender).toHaveBeenCalled());
+  const [outlet] = scene.added; // point_1656 is at the maximum in the first row
+  expect(radiusOf(outlet)).toBeCloseTo(55.6, 1);
+  expect(heightOf(outlet)).toBeCloseTo(834.0, 1);
+  view.rerender(<NodeColumns {...props} extent={[...extent]} />); // the dataset was saved: a new, equal extent
+  expect(scene.added).toHaveLength(1);
+  expect(scene.added[0]).toBe(outlet);
+});
+
+it("sizes the columns of two nodes or more from their own spread, whatever the extent of the layer", async () => {
+  const { columns } = await renderColumns({ extent: [-107, 34, -106, 35] });
+  const [low, high] = columns;
+  expect(radiusOf(low)).toBeCloseTo(111.2, 1);
+  expect(heightOf(high)).toBeCloseTo(FULL_HEIGHT, 1);
+});
+
 it("is picked as the node's entity, so a click on a column selects the node", async () => {
   const { columns, dataSource } = await renderColumns();
   expect(columns[0].geometryInstances.id).toBe(dataSource.entities.values[0]);

@@ -126,10 +126,9 @@ Deferred:
 - **Keep the tilt when a column is clicked.** Selecting a node opens its plot, which replaces a tilted view by one
   from overhead (see "Plot opening in a tilted view" below); from overhead the columns are discs. The columns make
   that entry more worth doing.
-- **Columns for outlet (Qout) output.** Only node output has the switch (`supportsColumns`).
 - **Column radius on screen.** The radius is fixed in meters (a share of the spread of the nodes, capped by the
-  spacing between them), so columns are thin when the whole basin is in view. A radius that follows the zoom would
-  need the columns resized as the camera moves.
+  spacing between them; for a lone outlet a share of the mesh extent), so columns are thin when the whole basin is
+  in view. A radius that follows the zoom would need the columns resized as the camera moves.
 - **Columns in the 2D and Columbus views.** They are hidden there: a primitive cannot be placed with a matrix
   outside the 3D view.
 

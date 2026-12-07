@@ -543,12 +543,15 @@ describe("color scale", () => {
 });
 
 describe("3D columns of node output", () => {
-  it("offers the switch for node output only", () => {
+  it("offers the switch for node and outlet output, not for basin output", () => {
     const { unmount } = renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
     expect(screen.getByLabelText("3D columns")).not.toBeChecked();
     expect(screen.queryByLabelText(/Height scale/)).not.toBeInTheDocument(); // only while the columns are on
     unmount();
-    renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" }, uniqueId: "Nwt_mm" });
+    const view = renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" }, uniqueId: "Nwt_mm" });
+    expect(screen.getByLabelText("3D columns")).not.toBeChecked();
+    view.unmount();
+    renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" }, uniqueId: "Nwt_mm" });
     expect(screen.queryByLabelText("3D columns")).not.toBeInTheDocument();
   });
 

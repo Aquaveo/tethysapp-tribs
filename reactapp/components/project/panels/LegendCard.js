@@ -195,7 +195,7 @@ const LegendCard = ({
     onColorRampChange?.(option.value); // saved on the dataset
   };
 
-  // Node output can stand its values up as 3D columns (see components/graphics-window/NodeColumns)
+  // Node and outlet output can stand its values up as 3D columns (see components/graphics-window/NodeColumns)
   const hasColumns = supportsColumns(dataset);
   const columnSetting = resolveColumns(dataset, columns);
 
@@ -495,7 +495,7 @@ LegendCard.propTypes = {
   onColorRampChange: PropTypes.func,
   // saves the color scales of the dataset's variables: ({ [variable name]: { type, min, max, reversed } }) => {}
   onColorScalesChange: PropTypes.func,
-  onColumnsChange: PropTypes.func, // saves the 3D column setting of node output: ({ enabled, scale }) => {}
+  onColumnsChange: PropTypes.func, // saves the 3D column setting of node and outlet output: ({ enabled, scale }) => {}
   defaultOpen: PropTypes.bool,
 };
 

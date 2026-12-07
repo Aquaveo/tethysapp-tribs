@@ -148,7 +148,7 @@ const CzmlValueLayer = ({ dataset }) => {
   const url = dataset.viz.url?.[0];
   if (!url) return null;
   const shown = Boolean(visibleObjects?.[projectId]?.includes(dataset.id));
-  // Node output can stand its values up as columns (see NodeColumns), switched on in the layer's legend
+  // Node and outlet output can stand its values up as columns (see NodeColumns), switched on in the layer's legend
   const columnSetting = supportsColumns(dataset) ? resolveColumns(dataset, columns) : null;
   // While the values of a newly selected variable load, the columns keep those of the variable before (as the
   // features keep their colors): dropping to stubs for that moment makes them jump.
@@ -168,6 +168,7 @@ const CzmlValueLayer = ({ dataset }) => {
           rampName={rampName}
           colorScale={columnData.scale}
           scale={columnSetting.scale}
+          extent={dataset.viz.extent}
           show={shown && Boolean(variable)}
         />
       )}

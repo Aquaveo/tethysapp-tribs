@@ -361,8 +361,15 @@ describe("3D columns of node output", () => {
     expect(mockColumns.values).toBeNull();
   });
 
-  it("draws no columns for outlet or basin output", () => {
+  it("draws the columns of outlet output too, and gives them the extent of the layer to size a lone outlet", () => {
     const dataset = { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" };
+    renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
+    expect(screen.getByTestId("columns")).toHaveAttribute("data-show", "true");
+    expect(mockColumns.extent).toEqual(dataset.viz.extent);
+  });
+
+  it("draws no columns for basin output", () => {
+    const dataset = { ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" };
     renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
     expect(screen.queryByTestId("columns")).not.toBeInTheDocument();
   });
