@@ -137,7 +137,7 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     handleUpdate({ id: dataset.id, attributes: { color_scales: settings } });
   };
 
-  // The 3D column setting of node output ({ enabled, scale }, see lib/columns), saved the same way
+  // The 3D column setting of node and outlet output ({ enabled, scale }, see lib/columns), saved the same way
   const handleColumnsChange = (setting) => {
     handleUpdate({ id: dataset.id, attributes: { columns_3d: setting } });
   };
