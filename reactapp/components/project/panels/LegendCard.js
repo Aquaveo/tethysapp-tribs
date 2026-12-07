@@ -15,7 +15,7 @@ import { GraphicsWindowVisualsContext } from "react-tethys/context";
 import useLayerValues from "hooks/useLayerValues";
 import { isDefaultRamp, rampOptions, rampStops, resolveRampName } from "lib/colorRamps";
 import {
-  LOG, changedSetting, colorScaleSetting, colorScaleSettings, isPlainScale, resolveColorScale, scaleTypesFor,
+  LOG, SCALE_TYPES, changedSetting, colorScaleSetting, colorScaleSettings, resolveColorScale, scaleTypesFor,
   smallestPositive,
 } from "lib/colorScale";
 import { MAX_SCALE, MIN_SCALE, resolveColumns, SCALE_STEP, supportsColumns } from "lib/columns";
@@ -56,7 +56,9 @@ const rangeText = (value) => String(Number(value.toPrecision(6)));
 const RangeInput = ({ id, label, value, typed, check, onCommit }) => {
   const [text, setText] = useState(rangeText(value));
   const [error, setError] = useState(null);
-  // The end changes from outside too: another scale, a reset, the other variable
+  // The end changes from outside too: a typed end that was taken, or the smallest value of a layer that has loaded.
+  // (Another variable, another scale and a reset give the input a new key, which starts it afresh: the end may be
+  // the same number then, and a message about the entry before must not stay.)
   useEffect(() => {
     setText(rangeText(value));
     setError(null);
@@ -87,7 +89,10 @@ const RangeInput = ({ id, label, value, typed, check, onCommit }) => {
         inputMode="decimal"
         value={text}
         isInvalid={Boolean(error)}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setError(null); // it was about the entry before this one
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") commit();
@@ -114,8 +119,10 @@ RangeInput.propTypes = {
  * dataset name, with the variable, the color scale (a ramp selector and browser-drawn scale for glTF meshes and
  * value layers, or the legend images written with the files), the units and the time step underneath.
  *
- * Under the bar of a glTF mesh or value layer are the controls of its color scale (see lib/colorScale): the type
- * of scale, the ends of the color range and whether the ramp is reversed, per variable.
+ * A glTF mesh or value layer has its color scale (see lib/colorScale) per variable: the ramp can be reversed
+ * beside the ramp selector, the scale in use is named under the bar, and its type and the ends of the color range
+ * are set under "Advanced settings", which is closed until it is asked for. The 3D columns of node and outlet
+ * output are set there too.
  */
 const LegendCard = ({
   dataset,
@@ -136,10 +143,12 @@ const LegendCard = ({
   } = useContext(GraphicsWindowVisualsContext);
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = `legend-card-body-${useId().replace(/:/g, "")}`;
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedId = `${bodyId}-advanced`;
+  const [resets, setResets] = useState(0); // counted up by Reset, to start the range inputs afresh
 
   // glTF meshes and value layers (node, outlet and basin output, see lib/layerValues) are colored in the browser
-  // with a user-selected ramp (see lib/colorRamps). The default glTF ramp keeps the legend image drawn with the
-  // files; every other ramp, and every ramp of a value layer, draws its own legend from the variable's range.
+  // with a user-selected ramp (see lib/colorRamps), and their legend is drawn from the variable's range.
   const isGltf = dataset?.viz?.type === DATASET_VIZ_TYPES.GLTF;
   const isValueLayer = hasValues(dataset);
   const picksRamp = isGltf || isValueLayer;
@@ -242,16 +251,21 @@ const LegendCard = ({
   }
   const unitsText = legendVariable ? variableUnits(legendVariable) : null;
 
-  // The color scale of the variable (see lib/colorScale). A glTF mesh on its default ramp with a plain scale keeps
-  // the colors and the legend image written with its files; every other mesh, and every value layer, is drawn
-  // from the scale.
+  // The color scale of the variable (see lib/colorScale): the legend of a value layer, and of a glTF mesh whose
+  // range is known, is the bar drawn from it. A mesh without a range (output visualized before ranges were
+  // recorded) keeps the legend image written with its files while it is on its default ramp: its bar would have no
+  // labels.
   const scale = useMemo(
     () => resolveColorScale(dataset, picksRamp ? legendVariable : null, colorScales, smallestPositive(layerValues)),
     [dataset, picksRamp, legendVariable, colorScales, layerValues]
   );
   const hasScale = picksRamp && scale.min !== undefined;
-  const drawsOwnLegend = isValueLayer || (isGltf && !(isDefaultRamp(rampName) && isPlainScale(scale)));
+  const drawsOwnLegend = isValueLayer || (isGltf && (hasScale || !isDefaultRamp(rampName)));
   const scaleTypes = hasScale ? scaleTypesFor(legendVariable) : [];
+  const scaleName = SCALE_TYPES.find((type) => type.value === scale.type)?.label ?? scale.type;
+  // The range inputs start afresh (their text, and the message of a refused entry) for another variable, another
+  // scale and a reset
+  const rangeKey = `${legendVariable?.name}:${scale.type}:${resets}`;
 
   // Applied to the map right away, and saved on the dataset with the scales of its other variables
   const changeScale = (change) => {
@@ -301,19 +315,31 @@ const LegendCard = ({
         <div id={bodyId}>
           <div style={{ paddingLeft: "1.75rem" }}>
             {picksRamp && (
-              <div className="mb-2">
-                <label htmlFor={`color-ramp-${dataset.id}`} style={{ fontSize: "0.85em" }}>Color ramp</label>
-                <Select
-                  inputId={`color-ramp-${dataset.id}`}
-                  aria-label="Color ramp"
-                  options={options}
-                  value={options.find((option) => option.value === rampName)}
-                  onChange={handleRampChange}
-                  formatOptionLabel={RampOptionLabel}
-                  isSearchable={false}
-                  menuPortalTarget={typeof document === "undefined" ? null : document.body}
-                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 2000 }) }}
-                />
+              <div className="mb-2" style={{ display: "flex", alignItems: "flex-end", gap: "0.5rem" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <label htmlFor={`color-ramp-${dataset.id}`} style={{ fontSize: "0.85em" }}>Color ramp</label>
+                  <Select
+                    inputId={`color-ramp-${dataset.id}`}
+                    aria-label="Color ramp"
+                    options={options}
+                    value={options.find((option) => option.value === rampName)}
+                    onChange={handleRampChange}
+                    formatOptionLabel={RampOptionLabel}
+                    isSearchable={false}
+                    menuPortalTarget={typeof document === "undefined" ? null : document.body}
+                    styles={{ menuPortal: (base) => ({ ...base, zIndex: 2000 }) }}
+                  />
+                </div>
+                {hasScale && (
+                  <Form.Check
+                    type="switch"
+                    id={`color-scale-reversed-${dataset.id}`}
+                    label="Reverse"
+                    checked={scale.reversed}
+                    onChange={(event) => changeScale({ reversed: event.target.checked })}
+                    style={{ fontSize: "0.85em", marginBottom: "0.4rem" }}
+                  />
+                )}
               </div>
             )}
             {picksVariable && (
@@ -373,97 +399,114 @@ const LegendCard = ({
                 {unitsText}
               </div>
             )}
+            {hasScale && (
+              <div data-testid="legend-scale-name" style={{ fontSize: "0.85em", color: "#555", textAlign: "center" }}>
+                {scaleName} scale
+              </div>
+            )}
             {markedValue !== null && (
               <div data-testid="legend-marked-value" style={{ fontSize: "0.85em", marginTop: "0.25rem" }}>
                 {isGltf ? "Selected cell" : "Selected feature"}: {formatValue(markedValue)}
                 {unitsText ? ` ${unitsText}` : ""}
               </div>
             )}
-            {hasScale && (
-              <div className="mt-2" data-testid="legend-scale">
-                <div style={{ display: "flex", alignItems: "flex-end", gap: "0.5rem" }}>
-                  <div style={{ flex: 1 }}>
-                    <label htmlFor={`color-scale-${dataset.id}`} style={{ fontSize: "0.85em" }}>Scale</label>
-                    <Form.Select
-                      id={`color-scale-${dataset.id}`}
-                      size="sm"
-                      value={scale.type}
-                      onChange={(event) => changeScale({ type: event.target.value })}
-                    >
-                      {scaleTypes.map(({ value, label }) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </Form.Select>
+            {(hasScale || hasColumns) && (
+              <div className="mt-2">
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="p-0"
+                  aria-expanded={advancedOpen}
+                  aria-controls={advancedId}
+                  onClick={() => setAdvancedOpen(!advancedOpen)}
+                  style={{ fontSize: "0.85em", textDecoration: "none" }}
+                >
+                  {advancedOpen ? <BsChevronDown aria-hidden /> : <BsChevronRight aria-hidden />} Advanced settings
+                </Button>
+                <Collapse in={advancedOpen}>
+                  <div id={advancedId} data-testid="legend-advanced-settings">
+                    {hasScale && (
+                      <div className="mt-1" data-testid="legend-scale">
+                        <label htmlFor={`color-scale-${dataset.id}`} style={{ fontSize: "0.85em" }}>Scale</label>
+                        <Form.Select
+                          id={`color-scale-${dataset.id}`}
+                          size="sm"
+                          value={scale.type}
+                          onChange={(event) => changeScale({ type: event.target.value })}
+                        >
+                          {scaleTypes.map(({ value, label }) => (
+                            <option key={value} value={value}>{label}</option>
+                          ))}
+                        </Form.Select>
+                        <div className="mt-1" style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
+                          <RangeInput
+                            key={`min:${rangeKey}`}
+                            id={`color-scale-min-${dataset.id}`}
+                            label="Min"
+                            value={scale.min}
+                            typed={scale.minEdited}
+                            check={checkMin}
+                            onCommit={(min) => changeScale({ min })}
+                          />
+                          <RangeInput
+                            key={`max:${rangeKey}`}
+                            id={`color-scale-max-${dataset.id}`}
+                            label="Max"
+                            value={scale.max}
+                            typed={scale.maxEdited}
+                            check={checkMax}
+                            onCommit={(max) => changeScale({ max })}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            title="Use the range of the data"
+                            disabled={!scale.minEdited && !scale.maxEdited}
+                            onClick={() => {
+                              setResets((count) => count + 1);
+                              changeScale({ min: null, max: null });
+                            }}
+                            style={{ marginTop: "1.45rem" }}
+                          >
+                            Reset
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                    {hasColumns && (
+                      <div className="mt-2" data-testid="legend-columns">
+                        <Form.Check
+                          type="switch"
+                          id={`columns-${dataset.id}`}
+                          label="3D columns"
+                          checked={columnSetting.enabled}
+                          onChange={(event) => changeColumns({ enabled: event.target.checked })}
+                          style={{ fontSize: "0.85em" }}
+                        />
+                        {columnSetting.enabled && (
+                          <>
+                            <label htmlFor={`columns-scale-${dataset.id}`} style={{ fontSize: "0.85em" }}>
+                              Height scale: {columnSetting.scale}×
+                            </label>
+                            <Form.Range
+                              id={`columns-scale-${dataset.id}`}
+                              min={MIN_SCALE}
+                              max={MAX_SCALE}
+                              step={SCALE_STEP}
+                              value={columnSetting.scale}
+                              // the columns follow the slider; the scale is saved when it is let go
+                              onChange={(event) => changeColumns({ scale: Number(event.target.value) }, { save: false })}
+                              onPointerUp={saveScale}
+                              onPointerCancel={saveScale}
+                              onKeyUp={saveScale}
+                              onBlur={saveScale}
+                            />
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <Form.Check
-                    type="switch"
-                    id={`color-scale-reversed-${dataset.id}`}
-                    label="Reverse"
-                    checked={scale.reversed}
-                    onChange={(event) => changeScale({ reversed: event.target.checked })}
-                    style={{ fontSize: "0.85em" }}
-                  />
-                </div>
-                <div className="mt-1" style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
-                  <RangeInput
-                    id={`color-scale-min-${dataset.id}`}
-                    label="Min"
-                    value={scale.min}
-                    typed={scale.minEdited}
-                    check={checkMin}
-                    onCommit={(min) => changeScale({ min })}
-                  />
-                  <RangeInput
-                    id={`color-scale-max-${dataset.id}`}
-                    label="Max"
-                    value={scale.max}
-                    typed={scale.maxEdited}
-                    check={checkMax}
-                    onCommit={(max) => changeScale({ max })}
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline-secondary"
-                    title="Use the range of the data"
-                    disabled={!scale.minEdited && !scale.maxEdited}
-                    onClick={() => changeScale({ min: null, max: null })}
-                    style={{ marginTop: "1.45rem" }}
-                  >
-                    Reset
-                  </Button>
-                </div>
-              </div>
-            )}
-            {hasColumns && (
-              <div className="mt-2" data-testid="legend-columns">
-                <Form.Check
-                  type="switch"
-                  id={`columns-${dataset.id}`}
-                  label="3D columns"
-                  checked={columnSetting.enabled}
-                  onChange={(event) => changeColumns({ enabled: event.target.checked })}
-                  style={{ fontSize: "0.85em" }}
-                />
-                {columnSetting.enabled && (
-                  <>
-                    <label htmlFor={`columns-scale-${dataset.id}`} style={{ fontSize: "0.85em" }}>
-                      Height scale: {columnSetting.scale}×
-                    </label>
-                    <Form.Range
-                      id={`columns-scale-${dataset.id}`}
-                      min={MIN_SCALE}
-                      max={MAX_SCALE}
-                      step={SCALE_STEP}
-                      value={columnSetting.scale}
-                      // the columns follow the slider; the scale is saved when it is let go
-                      onChange={(event) => changeColumns({ scale: Number(event.target.value) }, { save: false })}
-                      onPointerUp={saveScale}
-                      onPointerCancel={saveScale}
-                      onKeyUp={saveScale}
-                      onBlur={saveScale}
-                    />
-                  </>
-                )}
+                </Collapse>
               </div>
             )}
             {subtitleText && (

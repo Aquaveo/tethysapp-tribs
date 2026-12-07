@@ -32,8 +32,9 @@ import { hasValues } from "lib/layerValues";
 
 /**
  * The ramp baked into the glTF files (templates/color_ramps/TopoAtlasShader.png). A mesh on it with a plain color
- * scale is drawn with the baked texture and the legend image written with the files; with any other scale (see
- * lib/colorScale) it is sampled in the browser like every other ramp, from the colors below.
+ * scale is drawn with the baked texture; with any other scale (see lib/colorScale) it is sampled in the browser
+ * like every other ramp, from the colors below. Its legend is drawn from those colors either way, when the range
+ * of the variable is known (else the legend image written with the files is shown).
  */
 export const DEFAULT_RAMP = "topo_atlas";
 // The baked ramp from its minimum to its maximum color: 33 evenly spaced rows of the image
