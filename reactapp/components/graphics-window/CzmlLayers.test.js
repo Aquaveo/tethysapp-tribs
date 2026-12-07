@@ -414,4 +414,23 @@ describe("CZML written with its colors", () => {
     expect(source).toHaveAttribute("data-url", "/media/" + dataset.viz.url[1]);
     expect(source).toHaveAttribute("data-show", "true");
   });
+
+  it("does not load a document before its layer is shown: station data can be a document of over 100 MB", () => {
+    const dataset = makeMrfDataset();
+    const { rerender } = render(layerTree(dataset, { selected: "MDGW", visible: false }));
+    expect(screen.queryByTestId("czml")).not.toBeInTheDocument();
+    rerender(layerTree(dataset, { selected: DO_NOT_SET_LAYER })); // on the map, but with no layer selected
+    expect(screen.queryByTestId("czml")).not.toBeInTheDocument();
+    rerender(layerTree(dataset, { selected: "MDGW" }));
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-url", "/media/" + dataset.viz.url[1]);
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-show", "true");
+  });
+
+  it("keeps the document of a layer that was shown while it is hidden, so it comes back at once", () => {
+    const dataset = makeMrfDataset();
+    const { rerender } = render(layerTree(dataset, { selected: "MDGW" }));
+    rerender(layerTree(dataset, { selected: DO_NOT_SET_LAYER, visible: false }));
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-url", "/media/" + dataset.viz.url[1]);
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-show", "false");
+  });
 });
