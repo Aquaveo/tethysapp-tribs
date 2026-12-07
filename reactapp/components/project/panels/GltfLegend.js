@@ -13,8 +13,8 @@ const ZERO_SWATCH = { x: BAR_X, y: 58, width: 16, height: 12 };
 export const MARKER_COLOR = "#ffc107";
 
 /**
- * Legend for a glTF mesh variable drawn with a user-selected color ramp (see lib/colorRamps): a gradient bar of
- * the ramp labelled from the variable's minimum to its maximum, like the server-drawn PNG of the default ramp.
+ * Legend for a glTF mesh variable or a value layer on its color ramp (see lib/colorRamps), the default one
+ * included: a gradient bar of the ramp labelled from the variable's minimum to its maximum.
  * Datasets generated before the value range was recorded get the bar without labels and a note.
  *
  * `marker` is a value to point out on the bar (the value a selected feature has at the time shown): a line across

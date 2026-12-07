@@ -141,7 +141,7 @@ export function resolveColorScale(dataset, variable, colorScales, smallestPositi
 
 /**
  * Whether the scale draws a layer as it is drawn without one: linear over the variable's own range, ramp not
- * reversed. A glTF mesh then keeps the colors and the legend written with its files.
+ * reversed. A glTF mesh then keeps the colors written with its files.
  */
 export function isPlainScale(scale) {
   return scale.type === LINEAR && !scale.reversed && !scale.minEdited && !scale.maxEdited;
