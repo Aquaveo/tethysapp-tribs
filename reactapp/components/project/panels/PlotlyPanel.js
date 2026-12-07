@@ -14,6 +14,7 @@ import { useClockTime } from "lib/clockTime";
 import { findValueVariable } from "lib/layerValues";
 import { variablesPanelId as variablesPanelIdOf } from "lib/sidePanels";
 import { isoToUtcMs } from "lib/meshTimeSeries";
+import { ROOT_SCALE, rootRange, rootTicks, signedRoot } from "lib/rootAxis";
 import { keepSeries, keptSeries, seriesKey } from "lib/seriesCache";
 import { isAscending, thinSeries } from "lib/seriesDecimation";
 import { onTimeseriesFailure } from "lib/timeseriesFailures";
@@ -212,6 +213,31 @@ export function seriesToDraw(series, timeRange, columns) {
 
 const sameRange = (a, b) => a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);
 
+/**
+ * What the y axis of a plotted graph div shows, as [low, high] in the numbers of the axis (for a square root
+ * scale: roots, see lib/rootAxis), or null before the first draw.
+ */
+export function plotValueRange(graphDiv) {
+  const range = graphDiv?._fullLayout?.yaxis?.range;
+  if (!Array.isArray(range) || !Number.isFinite(range[0]) || !Number.isFinite(range[1])) return null;
+  return [Math.min(range[0], range[1]), Math.max(range[0], range[1])];
+}
+
+// On a square root scale the series is drawn at its roots (see lib/rootAxis): the hover label tells the value
+// itself, written as Plotly writes a point by default, to six digits
+const ROOT_HOVER = "(%{x}, %{customdata:.6~r})<extra></extra>";
+// The ticks of a square root scale: about this many in what the axis shows
+const ROOT_TICKS = 6;
+
+const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((item, i) => item === b[i]);
+
+/** The y axis of a layout without the ticks of a square root scale, for Plotly to pick its own again. */
+function withoutRootTicks(axis = {}) {
+  // eslint-disable-next-line no-unused-vars
+  const { tickmode, tickvals, ticktext, ...rest } = axis;
+  return rest;
+}
+
 // How long the sheet shows that it is waiting for a series before it gives up (the backend answers a request it
 // cannot serve with an error; this is for a reply that never comes, such as after a dropped connection).
 export const TIMESERIES_TIMEOUT_MS = 60000;
@@ -312,7 +338,10 @@ const PlotlyPanel = ({
     clearTimeout(spinnerDelayRef.current);
   }, []);
   const [plotLayout, setPlotLayout] = useState(layout);
-  const yAxisScale = plotLayout.yaxis?.type ?? "linear"; // what the settings menu shows as current
+  // The scale of the y axis, as picked in the settings menu: one of Plotly's axis types, or the square root
+  // scale, which is drawn on a linear axis (see lib/rootAxis)
+  const [yAxisScale, setYAxisScale] = useState(layout.yaxis?.type ?? "linear");
+  const [valueRange, setValueRange] = useState(null); // what the y axis shows; null until a draw has told
 
   // Keep the toolbar aligned with the y axis: after each draw, publish the plot area's left edge as a CSS
   // variable on the graph div (see StyledPlot). Same value -> no re-render, so the draw/measure cycle settles.
@@ -329,6 +358,8 @@ const PlotlyPanel = ({
     setColumns(plotColumns(graphDiv?._fullLayout?._size?.w));
     const shownRange = plotTimeRange(graphDiv);
     setTimeRange((previous) => (sameRange(previous, shownRange) ? previous : shownRange));
+    const shownValues = plotValueRange(graphDiv);
+    setValueRange((previous) => (sameRange(previous, shownValues) ? previous : shownValues));
   }, []);
   // A zoom, pan or reset, or another tool picked in the plot's toolbar (box zoom, pan...). The tool is kept in
   // the layout: the plot is drawn again for every move of the time bar and after every pan, and a layout without
@@ -465,10 +496,15 @@ const PlotlyPanel = ({
     };
   });
 
+  // Another scale puts the values elsewhere on the axis: the y axis frames the series again (the time range the
+  // plot shows stays), and is told its range anew by the next draw. The scale in use, picked again, changes nothing.
   const handleYAxisScaleChange = (scale) => {
+    if (scale === yAxisScale) return;
+    setYAxisScale(scale);
+    setValueRange(null);
     setPlotLayout((prevData) => ({
       ...prevData,
-      yaxis: { ...prevData.yaxis, type: scale },
+      yaxis: { ...withoutRootTicks(autorangedAxis(prevData.yaxis)), type: scale === ROOT_SCALE ? "linear" : scale },
     }));
   };
 
@@ -487,15 +523,38 @@ const PlotlyPanel = ({
   const plotData = useMemo(() => {
     if (series === null) return [];
     const { x, y } = seriesToDraw(series, timeRange, columns);
-    return [{
+    const trace = {
       x,
       y,
       name: series.name,
       type: TRACE_TYPE,
       mode: "lines", // no markers: an hourly series is thousands of them, hiding the line
       line: { color: "red" },
-    }];
-  }, [series, timeRange, columns]);
+    };
+    if (yAxisScale !== ROOT_SCALE) return [trace];
+    // On a square root scale the line is drawn at the roots of the values, which the hover label still tells
+    const roots = Array.from(y ?? [], (value) => signedRoot(value));
+    return [{ ...trace, y: roots, customdata: y, hovertemplate: ROOT_HOVER }];
+  }, [series, timeRange, columns, yAxisScale]);
+
+  // The ticks of a square root scale are labelled here, with the values at the roots the axis shows: the range
+  // the last draw reported, and before a draw that of the series. They are kept in the layout's own y axis, as
+  // Plotly writes a zoom into that object and must find it again at the next draw.
+  const rootAxisRange = yAxisScale === ROOT_SCALE ? valueRange ?? rootRange(plotData[0]?.customdata) : null;
+  const rootLow = rootAxisRange?.[0] ?? null;
+  const rootHigh = rootAxisRange?.[1] ?? null;
+  useEffect(() => {
+    if (rootLow === null || rootHigh === null) return;
+    // As far again beyond each end, at the same spacing: the ticks are there while the plot is dragged to pan
+    // (Plotly reports the new range, and the ticks are made anew, when the drag ends)
+    const span = rootHigh - rootLow;
+    const ticks = rootTicks(rootLow - span, rootHigh + span, 3 * ROOT_TICKS - 2);
+    setPlotLayout((prevData) => (
+      sameList(prevData.yaxis?.tickvals, ticks.tickvals)
+        ? prevData
+        : { ...prevData, yaxis: { ...prevData.yaxis, tickmode: "array", ...ticks } }
+    ));
+  }, [rootLow, rootHigh]);
 
   // The time shown on the map, as a line on the plot. Only an open sheet follows the clock.
   const shown = visibleSidePanel.includes(panelId);
