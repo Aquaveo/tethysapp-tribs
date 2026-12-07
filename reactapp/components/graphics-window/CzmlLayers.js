@@ -206,6 +206,8 @@ const CzmlFileLayer = ({ dataset }) => {
   const { projectId } = useContext(ProjectContext)
 
   const [visibleLayerIndex, setVisibleLayerIndex] = useState(0);
+  // Whether the dataset has been on the map: its documents are only loaded from then on (see below)
+  const wasShown = useRef(false);
 
   useEffect(() => {
     const layerIndex = dataset?.viz?.url.findIndex((layer_url) => {
@@ -224,12 +226,18 @@ const CzmlFileLayer = ({ dataset }) => {
     if (visibleObjects[projectId] !== undefined) {
       show = visibleObjects[projectId].includes(dataset.id)
     }
+    const onMap = visibleCZMLObject[dataset.id] === layerName && show;
+    // A document is loaded once its layer is shown, not when the project opens: station data with a long record
+    // is a document of over 100 MB, which Cesium takes seconds to read with the page frozen, and a project loaded
+    // it for every hidden station layer. Once loaded the document stays, so hiding and showing is immediate.
+    if (onMap) wasShown.current = true;
+    if (!wasShown.current) return null;
 
     return (
       <CzmlDataSource
         key={`czml-dataset-${dataset.id}-${layerName}-${visibleLayerIndex}`}
         data={TETHYS_MEDIA_URL + dataset_url}
-        show={visibleCZMLObject[dataset.id] === layerName && show}
+        show={onMap}
       />
     );
   }

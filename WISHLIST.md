@@ -306,7 +306,13 @@ variables under "More variables". Deferred:
     variable drives it). CZML written with its colors (station data, and node/outlet/basin output not yet
     regenerated) still sets the viewer clock through Cesium's data source clock tracking when it loads, so the two
     can fight over the clock range. Turn off `automaticallyTrackDataSourceClocks` and give station data a time axis
-    in `viz` like the others.
+    in `viz` like the others. (Since 2026-12-07 a station document loads when its layer is first shown, and
+    `MeshClock` goes on from the time and speed it had when it takes the clock back.)
+  - *Station data as a value layer.* A station layer is still one CZML document per variable with a color interval
+    per time step: 137 MB each for the Cedar Flats stations (one point, 489,851 hourly intervals, pretty-printed),
+    which freezes the page for about 4 s when the layer is shown or its variable is switched. Write it as a value
+    layer like node, outlet and basin output (`generate_czml_for_sdf_station` in
+    `tribs-adapter/tribs_adapter/common/czml_converters.py`); existing projects need the layer visualized again.
   - *Unused legend drawing in `CZMLGenerator`.* Its PNG legend, legend factor and reversed-ramp code served the
     baked-color pixel/qout/mrf layers. Only station (SDF) layers use the generator now, without a legend: remove
     that code and its tests, or give station layers values files too.
