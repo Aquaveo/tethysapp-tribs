@@ -319,6 +319,16 @@ const PlotlyPanel = ({
     const shownRange = plotTimeRange(graphDiv);
     setTimeRange((previous) => (sameRange(previous, shownRange) ? previous : shownRange));
   }, []);
+  // A zoom, pan or reset, or another tool picked in the plot's toolbar (box zoom, pan...). The tool is kept in
+  // the layout: the plot is drawn again for every move of the time bar and after every pan, and a layout without
+  // the tool puts Plotly back on its default one, box zoom.
+  const handleRelayout = useCallback((change) => {
+    const tool = change?.dragmode;
+    if (tool !== undefined) {
+      setPlotLayout((prevData) => (prevData.dragmode === tool ? prevData : { ...prevData, dragmode: tool }));
+    }
+    handleAfterPlot();
+  }, [handleAfterPlot]);
   // eslint-disable-next-line no-unused-vars
   const [plotConfig, setPlotConfig] = useState(config);
 
@@ -502,7 +512,7 @@ const PlotlyPanel = ({
           useResizeHandler
           onInitialized={handleInitialized}
           onAfterPlot={handleAfterPlot}
-          onRelayout={handleAfterPlot}
+          onRelayout={handleRelayout}
         />
       </div>
     </SlideSheet>
