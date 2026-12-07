@@ -14,6 +14,7 @@ import { useClockTime } from "lib/clockTime";
 import { findValueVariable } from "lib/layerValues";
 import { variablesPanelId as variablesPanelIdOf } from "lib/sidePanels";
 import { isoToUtcMs } from "lib/meshTimeSeries";
+import { keepSeries, keptSeries, seriesKey } from "lib/seriesCache";
 import { isAscending, thinSeries } from "lib/seriesDecimation";
 import { onTimeseriesFailure } from "lib/timeseriesFailures";
 import { describeLayer, variableTitle, variableLabel, variableUnits } from "lib/outputVariables";
@@ -214,6 +215,8 @@ const sameRange = (a, b) => a === b || (a !== null && b !== null && a[0] === b[0
 // How long the sheet shows that it is waiting for a series before it gives up (the backend answers a request it
 // cannot serve with an error; this is for a reply that never comes, such as after a dropped connection).
 export const TIMESERIES_TIMEOUT_MS = 60000;
+// The spinner is shown once a series has been waited for this long: a reply that comes sooner draws without it
+export const SPINNER_DELAY_MS = 300;
 
 // The plot and, while a series is on its way, the spinner laid over it
 const PLOT_AREA_STYLE = { position: "relative", width: "100%", height: "100%" };
@@ -287,19 +290,27 @@ const PlotlyPanel = ({
   const [columns, setColumns] = useState(plotColumns(null));
   const plottedVariableRef = useRef(null); // the variable of the series on the plot
   const [seriesHours, setSeriesHours] = useState(null); // the times of the series, in hours since the run start
-  const [loading, setLoading] = useState(false); // a series was asked for and has not arrived
+  const [loading, setLoading] = useState(false); // a series was asked for a while ago and has not arrived
   const loadingTimeoutRef = useRef(null);
+  const spinnerDelayRef = useRef(null);
   const stopLoading = useCallback(() => {
     clearTimeout(loadingTimeoutRef.current);
+    clearTimeout(spinnerDelayRef.current);
     loadingTimeoutRef.current = null;
+    spinnerDelayRef.current = null;
     setLoading(false);
   }, []);
+  // A spinner already shown for an earlier request stays; otherwise it waits out the delay of this one
   const startLoading = useCallback(() => {
     clearTimeout(loadingTimeoutRef.current);
+    clearTimeout(spinnerDelayRef.current);
     loadingTimeoutRef.current = setTimeout(stopLoading, TIMESERIES_TIMEOUT_MS);
-    setLoading(true);
+    spinnerDelayRef.current = setTimeout(() => setLoading(true), SPINNER_DELAY_MS);
   }, [stopLoading]);
-  useEffect(() => () => clearTimeout(loadingTimeoutRef.current), []);
+  useEffect(() => () => {
+    clearTimeout(loadingTimeoutRef.current);
+    clearTimeout(spinnerDelayRef.current);
+  }, []);
   const [plotLayout, setPlotLayout] = useState(layout);
   const yAxisScale = plotLayout.yaxis?.type ?? "linear"; // what the settings menu shows as current
 
@@ -333,11 +344,13 @@ const PlotlyPanel = ({
   const [plotConfig, setPlotConfig] = useState(config);
 
   // What this sheet plots: the selected feature when it is one of this dataset, and the dataset's shown variable.
-  // The series is asked for when one of the two changes, not when another dataset's layer or selection does.
+  // The series is asked for when one of the two changes, not when another dataset's layer or selection does, and
+  // only if it is not one that was received a short while ago (see lib/seriesCache).
   const selection = selectionDatasetId(selectedCZMLPoint) === dataset.id ? selectedCZMLPoint : null;
   const variableName = visibleCZMLObject?.[dataset.id];
   const datasetRef = useRef(dataset); // for the titles, which must not ask for the series again
   datasetRef.current = dataset;
+  const showSeriesRef = useRef(null); // puts a series on the plot, as of the last render (see showSeries)
   const datasetId = dataset.id;
 
   useEffect(() => {
@@ -347,18 +360,23 @@ const PlotlyPanel = ({
       stopLoading(); // nothing to wait for (any more)
       return;
     }
-    if (isPoint) {
+    const pointId = isPoint ? selectedPointId(selection) : null;
+    const kept = keptSeries(seriesKey(datasetId, variableName, pointId));
+    if (kept) {
+      stopLoading(); // of a request this selection has overtaken
+    } else if (isPoint) {
       backend.do(
         backend.actions.DATASET_GET_PIXEL_TIMESERIES,
-        {id: datasetId, point_id: selectedPointId(selection), variable: variableName}
+        {id: datasetId, point_id: pointId, variable: variableName}
       );
+      startLoading();
     } else {
       backend.do(
         backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES,
         {id: datasetId, variable: variableName}
       );
+      startLoading();
     }
-    startLoading();
     const titles = seriesTitles(datasetRef.current, variableName);
     setPlotLayout((prevData) => ({
       ...prevData,
@@ -370,13 +388,20 @@ const PlotlyPanel = ({
         },
       },
     }));
+    if (kept) {
+      showSeriesRef.current(kept);
+    }
   }, [backend, datasetId, selection, variableName, startLoading, stopLoading]);
 
   // The series arrives with its values already in display units and how to label it (label, units); older
   // backends send only x and y, in which case the titles derived from the layer name stay.
   const handleTimeseries = (plotData) => {
-    // The reply says what it answers (variable and, for a pixel series, point). Drop one that a newer request has
-    // overtaken; an older backend sends neither, and its reply is plotted as before.
+    // The reply says what it answers (variable and, for a pixel series, point): it is kept under that, whether or
+    // not it is still the one waited for. An older backend sends neither, and its reply is not kept.
+    if (plotData.name !== undefined) {
+      keepSeries(seriesKey(dataset.id, plotData.name, plotData.point_id), plotData);
+    }
+    // Drop a reply that a newer request has overtaken; one from an older backend is plotted as before.
     const overtaken =
       (plotData.name !== undefined && plotData.name !== visibleCZMLObject?.[dataset.id]) ||
       (plotData.point_id !== undefined && String(plotData.point_id) !== selectedPointId(selectedCZMLPoint));
@@ -384,6 +409,11 @@ const PlotlyPanel = ({
       return; // still waiting for the reply to the newer request
     }
     stopLoading();
+    showSeries(plotData);
+  };
+
+  /** Put a series (a reply of the backend, just received or kept from before) on the plot. */
+  const showSeries = (plotData) => {
     const startDate = startDates[realizationIndex];
     const layerName = plotData.name ?? visibleCZMLObject?.[dataset.id];
     const titles = seriesTitles(dataset, layerName, plotData);
@@ -403,6 +433,8 @@ const PlotlyPanel = ({
       });
     }
   };
+
+  showSeriesRef.current = showSeries; // for the effect above, which must not run again for every render
 
   // The backend could not serve a request (its error is shown as a toast): stop waiting, unless it was a request
   // that a newer one has overtaken.

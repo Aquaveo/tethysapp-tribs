@@ -7,10 +7,11 @@ import { makeMrfDataset, makeValueLayer } from "config/tests/mocks/meshMock";
 import { setClockTime } from "lib/clockTime";
 import { AppContext, GraphicsWindowVisualsContext, SidePanelContext } from "react-tethys/context";
 import newUUID from "lib/uuid";
+import { SERIES_CACHE_MS, clearSeriesCache } from "lib/seriesCache";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import PlotlyPanel, {
-  TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotColumns, plotTimeBar, plotTimeRange, plotTimes,
-  reframedLayout, seriesTitles, showLegend,
+  SPINNER_DELAY_MS, TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotColumns, plotTimeBar, plotTimeRange,
+  plotTimes, reframedLayout, seriesTitles, showLegend,
 } from "./PlotlyPanel";
 
 // A plotted graph div as Plotly leaves it: the plot area starts 85px in (a long y-axis title, say)
@@ -52,6 +53,7 @@ jest.mock("react-plotly.js", () => function PlotMock(props) {
 
 afterEach(() => {
   delete FAKE_GRAPH_DIV._fullLayout.xaxis; // a zoom a test left on the plot
+  clearSeriesCache(); // the series a test received: the mock datasets share their ids
   mockBackendAfterEach();
   act(() => setClockTime(null));
 });
@@ -575,18 +577,34 @@ describe("PlotlyPanel", () => {
       action: { id: newUUID(), type: "DATASET_GET_MRF_OR_RFT_TIMESERIES" }, payload: { id: dataset.id, variable },
     });
 
+    /** Let the time pass after which a series still waited for gets its spinner. */
+    const waitOutSpinnerDelay = () => act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, SPINNER_DELAY_MS + 50));
+    });
+
     afterEach(() => {
       jest.useRealTimers();
     });
 
-    it("shows a spinner over the plot from the request to the reply", async () => {
+    it("shows a spinner over the plot once the reply takes a while, until it comes", async () => {
       const mrf = makeMrfDataset();
       const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
       await server.nextMessage;
-      expect(screen.getByRole("status")).toHaveTextContent("Loading the series");
+      expect(screen.queryByRole("status")).not.toBeInTheDocument(); // not yet
+      expect(await screen.findByRole("status")).toHaveTextContent("Loading the series");
       await sendSeries(server, backend, { x: [1, 2], y: [1.9, 2.0], dataset_id: mrf.id, name: "MDGW" });
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[1.9,2]");
+    });
+
+    it("shows no spinner for a reply that comes quickly", async () => {
+      const mrf = makeMrfDataset();
+      const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      await sendSeries(server, backend, { x: [1, 2], y: [1.9, 2.0], dataset_id: mrf.id, name: "MDGW" });
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[1.9,2]");
+      await waitOutSpinnerDelay();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
 
     it("shows no spinner when there is nothing to ask for", async () => {
@@ -600,13 +618,15 @@ describe("PlotlyPanel", () => {
       const { server, backend } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
       await server.nextMessage;
       await sendSeries(server, backend, { x: [1, 2], y: [5, 6], dataset_id: mrf.id, name: "MAP" });
-      expect(screen.getByRole("status")).toBeInTheDocument();
+      expect(await screen.findByRole("status")).toBeInTheDocument();
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "null"); // nothing plotted of the other variable
     });
 
     it("stops waiting when the backend could not serve the request", async () => {
       const mrf = makeMrfDataset();
       const { server } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
       await server.nextMessage;
+      await screen.findByRole("status");
       act(() => timeseriesRequestFailed(failed(mrf, "MAP"))); // an earlier request: the reply for MDGW is still due
       expect(screen.getByRole("status")).toBeInTheDocument();
       act(() => timeseriesRequestFailed({ action: { type: "DATASET_DELETE" }, payload: { id: mrf.id } }));
@@ -625,6 +645,15 @@ describe("PlotlyPanel", () => {
       act(() => jest.advanceTimersByTime(TIMESERIES_TIMEOUT_MS - 1));
       expect(screen.getByRole("status")).toBeInTheDocument();
       act(() => jest.advanceTimersByTime(1));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("does not show the spinner of a request that failed before it was due", async () => {
+      const mrf = makeMrfDataset();
+      const { server } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
+      await server.nextMessage;
+      act(() => timeseriesRequestFailed(failed(mrf, "MDGW")));
+      await waitOutSpinnerDelay();
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
   });
@@ -660,9 +689,95 @@ describe("PlotlyPanel", () => {
       const mrf = makeMrfDataset();
       const { server, rerenderWith } = await renderPanel(mrf, "MDGW", `polygon_1 [${mrf.id}]`);
       await server.nextMessage;
-      expect(screen.getByRole("status")).toBeInTheDocument();
+      expect(await screen.findByRole("status")).toBeInTheDocument();
       rerenderWith({ [mrf.id]: "MDGW" }, null);
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a series received a short while ago", () => {
+    const sendPixels = (server, backend, payload) => act(async () => {
+      server.send(JSON.stringify({ action: { id: newUUID(), type: backend.actions.DATASET_GET_PIXEL_TIMESERIES }, payload }));
+    });
+    const asked = (server) => timeseriesRequests(server).map(({ payload }) => [payload.point_id, payload.variable]);
+
+    /** A node layer with the series of two nodes received, the second one on the plot. */
+    async function renderTwoNodes() {
+      const layer = makeValueLayer();
+      const select = (point) => `point_${point} [${layer.id}]`;
+      const view = await renderPanel(layer, "Nwt_mm", select(42));
+      await view.server.nextMessage;
+      await sendPixels(view.server, view.backend, { x: [1, 2], y: [10, 20], dataset_id: layer.id, name: "Nwt_mm", point_id: "42" });
+      view.rerenderWith({ [layer.id]: "Nwt_mm" }, select(1656));
+      await expect(view.server).toReceiveMessage(expect.stringContaining('"point_id":"1656"'));
+      await sendPixels(view.server, view.backend, { x: [1, 2], y: [30, 40], dataset_id: layer.id, name: "Nwt_mm", point_id: "1656" });
+      return { ...view, layer, select };
+    }
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("is drawn at once when its feature is selected again, without asking the server and without a spinner", async () => {
+      const { server, rerenderWith, layer, select } = await renderTwoNodes();
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[30,40]");
+      rerenderWith({ [layer.id]: "Nwt_mm" }, select(42));
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[10,20]");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, SPINNER_DELAY_MS + 50));
+      });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(asked(server)).toEqual([["42", "Nwt_mm"], ["1656", "Nwt_mm"]]);
+    });
+
+    it("is drawn again after its feature was deselected, and is not the series of another variable", async () => {
+      const { server, rerenderWith, layer, select } = await renderTwoNodes();
+      rerenderWith({ [layer.id]: "Nwt_mm" }, null);
+      rerenderWith({ [layer.id]: "Nwt_mm" }, select(1656));
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[30,40]");
+      expect(asked(server)).toHaveLength(2);
+      rerenderWith({ [layer.id]: "Nf_mm" }, select(1656)); // another variable of the same node: not received yet
+      await expect(server).toReceiveMessage(expect.stringContaining('"point_id":"1656","variable":"Nf_mm"'));
+    });
+
+    it("is kept even when a newer request overtook it, for when its feature is selected again", async () => {
+      const layer = makeValueLayer();
+      const select = (point) => `point_${point} [${layer.id}]`;
+      const { server, backend, rerenderWith } = await renderPanel(layer, "Nwt_mm", select(42));
+      await server.nextMessage;
+      rerenderWith({ [layer.id]: "Nwt_mm" }, select(1656)); // before the reply for node 42
+      await expect(server).toReceiveMessage(expect.stringContaining('"point_id":"1656"'));
+      await sendPixels(server, backend, { x: [1, 2], y: [10, 20], dataset_id: layer.id, name: "Nwt_mm", point_id: "42" });
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "null"); // not the node selected now
+      rerenderWith({ [layer.id]: "Nwt_mm" }, select(42));
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[10,20]");
+      expect(asked(server)).toHaveLength(2);
+    });
+
+    it("is asked for again once it was kept for 15 minutes", async () => {
+      const { server, rerenderWith, layer, select } = await renderTwoNodes();
+      const now = Date.now();
+      jest.spyOn(Date, "now").mockReturnValue(now + SERIES_CACHE_MS);
+      rerenderWith({ [layer.id]: "Nwt_mm" }, select(42));
+      await expect(server).toReceiveMessage(expect.stringContaining('"point_id":"42","variable":"Nwt_mm"'));
+      expect(asked(server)).toEqual([["42", "Nwt_mm"], ["1656", "Nwt_mm"], ["42", "Nwt_mm"]]);
+    });
+
+    it("is not kept when the reply does not say what it answers (an older backend)", async () => {
+      const mrf = makeMrfDataset();
+      const selection = `polygon_1 [${mrf.id}]`;
+      const { server, backend, rerenderWith } = await renderPanel(mrf, "MDGW", selection);
+      await server.nextMessage;
+      await act(async () => {
+        server.send(JSON.stringify({
+          action: { id: newUUID(), type: backend.actions.DATASET_GET_MRF_OR_RFT_TIMESERIES }, payload: { x: [1, 2], y: [5, 6] },
+        }));
+      });
+      expect(screen.getByTestId("plot")).toHaveAttribute("data-y", "[5,6]");
+      rerenderWith({ [mrf.id]: "MDGW" }, null);
+      rerenderWith({ [mrf.id]: "MDGW" }, selection);
+      await expect(server).toReceiveMessage(expect.stringContaining('"variable":"MDGW"'));
+      expect(timeseriesRequests(server)).toHaveLength(2);
     });
   });
 });
