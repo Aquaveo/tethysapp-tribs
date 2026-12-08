@@ -1,5 +1,6 @@
 #!/opt/tethys-python
 import os
+import re
 import sys
 import tempfile
 import traceback
@@ -85,9 +86,18 @@ def run(
         resource_db_session and resource_db_session.close()
 
 
+def loggable_args(args, password_position=None):
+    """The job's arguments as they can go in its log: the password at ``password_position`` and the one in any url
+    (the database url: ``postgresql://user:password@host``) replaced by ``***``."""
+    return [
+        '***' if position == password_position else re.sub(r'(://[^/:@]*:)[^/@]*@', r'\1***@', str(arg))
+        for position, arg in enumerate(args)
+    ]
+
+
 if __name__ == "__main__":
     args = sys.argv
     args.pop(0)
-    sys.stdout.write(f'Args: {args}\n')
+    sys.stdout.write(f'Args: {loggable_args(args, password_position=8)}\n')
     sys.stdout.write(f'GEOSERVER_CLUSTER_PORTS: {os.environ.get("GEOSERVER_CLUSTER_PORTS")}\n')
     run(*args)
