@@ -324,6 +324,15 @@ variables under "More variables". Deferred:
     instant, the maximum over the step or the mean over the step (rate variables defaulting to the maximum, with
     the legend saying which is shown); or the layer could be redrawn on every row, which matches the plot's time
     bar but lets storms flash by. No backend change is needed for either.
+- **Limit how much an upload may unpack to** (deferred from the FHMB III 5.1.1 review, 2026-12-08). The upload
+  endpoints (`tethysapp/tribs/uploads.py`) bound pieces per file, files per upload and piece size, but not the total
+  size of an upload or what its zip files expand to, so a small zip can fill the workspace disk (a zip bomb). Only
+  users with access to the project can upload. Add up `ZipInfo.file_size` in `check_zip_files` and refuse past a
+  limit; the limit (and whether it is a setting) needs deciding. The websocket upload had the same gap.
+- **Remove abandoned upload folders** (deferred from the FHMB III 5.1.1 review, 2026-12-08). An upload that fails
+  (a damaged zip, a closed tab) leaves `<app workspace>/uploads/<project id>/<action id>/` behind; only DATASET_CREATE
+  deletes its folder. Remove folders older than a day, for example from a periodic job or when a project is opened.
+  The websocket upload left them behind too.
 
 ## Streamflow at interior nodes
 
