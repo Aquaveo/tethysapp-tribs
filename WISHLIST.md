@@ -262,3 +262,13 @@ variables under "More variables". Deferred:
   and stop the clock, unless at least one visible layer has time-varying data: a glTF variable with more than one
   time step (`isTimeDynamic` in `reactapp/lib/meshTimeSeries.js`) or a CZML layer with a clock (Basin Averaged,
   Node Dynamic, Qout, station data). Bring them back when such a layer is shown.
+
+- **Limit how much an upload may unpack to** (deferred from the FHMB III 5.1.1 review, 2026-12-08). The upload
+  endpoints (`tethysapp/tribs/uploads.py`) bound pieces per file, files per upload and piece size, but not the total
+  size of an upload or what its zip files expand to, so a small zip can fill the workspace disk (a zip bomb). Only
+  users with access to the project can upload. Add up `ZipInfo.file_size` in `check_zip_files` and refuse past a
+  limit; the limit (and whether it is a setting) needs deciding. The websocket upload had the same gap.
+- **Remove abandoned upload folders** (deferred from the FHMB III 5.1.1 review, 2026-12-08). An upload that fails
+  (a damaged zip, a closed tab) leaves `<app workspace>/uploads/<project id>/<action id>/` behind; only DATASET_CREATE
+  deletes its folder. Remove folders older than a day, for example from a periodic job or when a project is opened.
+  The websocket upload left them behind too.
