@@ -8,14 +8,15 @@ import Select from "react-select";
 
 import MinimalButton from "components/buttons/MinimalButton";
 import GltfLegend from "components/project/panels/GltfLegend";
+import RampPicker from "components/project/panels/RampPicker";
 import { getLayerItems } from "components/project/panels/VariablesPanel";
 import { datasetPropTypes } from "components/tree/propTypes";
 import { DATASET_VIZ_TYPES } from "constants/GraphicsWindowConstants";
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
 import useLayerValues from "hooks/useLayerValues";
-import { isDefaultRamp, rampOptions, rampStops, resolveRampName } from "lib/colorRamps";
+import { isDefaultRamp, rampOptions, resolveRampName } from "lib/colorRamps";
 import {
-  LOG, SCALE_TYPES, changedSetting, colorScaleSetting, colorScaleSettings, resolveColorScale, scaleTypesFor,
+  LINEAR, LOG, SCALE_TYPES, changedSetting, colorScaleSetting, colorScaleSettings, resolveColorScale, scaleTypesFor,
   smallestPositive,
 } from "lib/colorScale";
 import { MAX_SCALE, MIN_SCALE, resolveColumns, SCALE_STEP, supportsColumns } from "lib/columns";
@@ -24,24 +25,19 @@ import { featureValue, findValueVariable, hasValues, rowIndexForTime, rowTime } 
 import { formatTimestepTime, isTimeDynamic, makeActiveTimeSeries } from "lib/meshTimeSeries";
 import { describeLayer, groupByTier, isLayerOf, variableLabel, variableUnits } from "lib/outputVariables";
 
-/** A select option with a swatch of the ramp's gradient in front of its label. */
-const RampOptionLabel = ({ value, label }) => {
-  const stops = rampStops(value, 8);
-  const background = `linear-gradient(to right, ${stops.map((stop) => `${stop.color} ${stop.offset * 100}%`).join(", ")})`;
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-      <span
-        aria-hidden
-        style={{ display: "inline-block", width: "2.5rem", height: "0.9rem", background, border: "1px solid #999" }}
-      />
-      {label}
-    </span>
-  );
-};
+/** The caret of the variable select: the one the ramp picker's button has (see RampPicker). */
+const VariableCaret = () => (
+  <span aria-hidden style={{ display: "inline-flex", padding: "0 0.4rem" }}><BsChevronDown size="0.8em" /></span>
+);
 
-RampOptionLabel.propTypes = {
-  value: PropTypes.string.isRequired,
-  label: PropTypes.string.isRequired,
+// The variable select, small: the text of the card's other small print, in a control without spare room. Its menu
+// is portaled to the body (the side panel would clip it), over the panels.
+const COMPACT_SELECT = {
+  control: (base) => ({ ...base, minHeight: "1.75rem", fontSize: "0.85em" }),
+  valueContainer: (base) => ({ ...base, padding: "0 0.4rem" }),
+  input: (base) => ({ ...base, margin: 0, padding: 0 }),
+  menuPortal: (base) => ({ ...base, zIndex: 2000, fontSize: "0.85em" }),
+  option: (base) => ({ ...base, padding: "0.25rem 0.5rem" }),
 };
 
 /** An end of the color range as its input shows it: no more digits than tell it apart. */
@@ -116,12 +112,13 @@ RangeInput.propTypes = {
 
 /**
  * One layer's legend in the global Legends panel: a collapsible card headed by the realization (if any) and the
- * dataset name, with the variable, the color scale (a ramp selector and browser-drawn scale for glTF meshes and
- * value layers, or the legend images written with the files), the units and the time step underneath.
+ * dataset name, with the variable, the color scale (a browser-drawn bar for glTF meshes and value layers, or the
+ * legend images written with the files), the units and the time step underneath.
  *
- * A glTF mesh or value layer has its color scale (see lib/colorScale) per variable: the ramp can be reversed
- * beside the ramp selector, the scale in use is named under the bar, and its type and the ends of the color range
- * are set under "Advanced settings", which is closed until it is asked for. The 3D columns of node and outlet
+ * A glTF mesh or value layer has the picker of its color ramp (see RampPicker) as a small button at the right of
+ * the bar, and its color scale (see lib/colorScale) per variable: the ramp is reversed from the picker's menu,
+ * the scale in use is named under the bar (in brackets after the units), and its type and the ends of the range are
+ * set under "Advanced settings", which is closed until it is asked for. The 3D columns of node and outlet
  * output are set there too.
  */
 const LegendCard = ({
@@ -199,9 +196,9 @@ const LegendCard = ({
     }
   };
 
-  const handleRampChange = (option) => {
-    setColorRamp?.(dataset.id, option.value); // applied to the mesh right away
-    onColorRampChange?.(option.value); // saved on the dataset
+  const handleRampChange = (name) => {
+    setColorRamp?.(dataset.id, name); // applied to the mesh right away
+    onColorRampChange?.(name); // saved on the dataset
   };
 
   // Node and outlet output can stand its values up as 3D columns (see components/graphics-window/NodeColumns)
@@ -263,6 +260,12 @@ const LegendCard = ({
   const drawsOwnLegend = isValueLayer || (isGltf && (hasScale || !isDefaultRamp(rampName)));
   const scaleTypes = hasScale ? scaleTypesFor(legendVariable) : [];
   const scaleName = SCALE_TYPES.find((type) => type.value === scale.type)?.label ?? scale.type;
+  // What the line under the bar says of the scale: its type unless it is linear, and that an end of the range was
+  // typed in
+  const scaleNotes = hasScale ? [
+    scale.type !== LINEAR && `${scaleName.toLowerCase()} scale`,
+    (scale.minEdited || scale.maxEdited) && "custom range",
+  ].filter(Boolean) : [];
   // The range inputs start afresh (their text, and the message of a refused entry) for another variable, another
   // scale and a reset
   const rangeKey = `${legendVariable?.name}:${scale.type}:${resets}`;
@@ -314,37 +317,8 @@ const LegendCard = ({
       <Collapse in={open}>
         <div id={bodyId}>
           <div style={{ paddingLeft: "1.75rem" }}>
-            {picksRamp && (
-              <div className="mb-2" style={{ display: "flex", alignItems: "flex-end", gap: "0.5rem" }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <label htmlFor={`color-ramp-${dataset.id}`} style={{ fontSize: "0.85em" }}>Color ramp</label>
-                  <Select
-                    inputId={`color-ramp-${dataset.id}`}
-                    aria-label="Color ramp"
-                    options={options}
-                    value={options.find((option) => option.value === rampName)}
-                    onChange={handleRampChange}
-                    formatOptionLabel={RampOptionLabel}
-                    isSearchable={false}
-                    menuPortalTarget={typeof document === "undefined" ? null : document.body}
-                    styles={{ menuPortal: (base) => ({ ...base, zIndex: 2000 }) }}
-                  />
-                </div>
-                {hasScale && (
-                  <Form.Check
-                    type="switch"
-                    id={`color-scale-reversed-${dataset.id}`}
-                    label="Reverse"
-                    checked={scale.reversed}
-                    onChange={(event) => changeScale({ reversed: event.target.checked })}
-                    style={{ fontSize: "0.85em", marginBottom: "0.4rem" }}
-                  />
-                )}
-              </div>
-            )}
             {picksVariable && (
               <div className="mb-2" data-testid="legend-variable">
-                <label htmlFor={`legend-variable-${dataset.id}`} style={{ fontSize: "0.85em" }}>Variable</label>
                 <Select
                   inputId={`legend-variable-${dataset.id}`}
                   aria-label="Variable"
@@ -353,7 +327,8 @@ const LegendCard = ({
                   value={{ ...selectedVariableOption, label: variableName ?? selectedVariableOption.label }}
                   onChange={handleVariableChange}
                   menuPortalTarget={typeof document === "undefined" ? null : document.body}
-                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 2000 }) }}
+                  components={{ DropdownIndicator: VariableCaret, IndicatorSeparator: null }}
+                  styles={COMPACT_SELECT}
                 />
               </div>
             )}
@@ -362,46 +337,76 @@ const LegendCard = ({
                 {variableName}
               </div>
             )}
-            {drawsOwnLegend && (
-              <GltfLegend
-                rampName={rampName}
-                scale={scale}
-                variableName={legendVariable?.name}
-                marker={markedValue ?? undefined}
-                ticks={otherValues}
-              />
-            )}
-            {!drawsOwnLegend && legend_urls.map((legend_url, i) => {
-              let final_url = legend_url;
-              if (legend_url.includes("geoserver/wms")) {
-                const layerName = legend_url.split("LAYER=")[1]?.replace(`${dataset.id}_`, "");
-                let env_str = dataset.viz?.env_str ? dataset.viz?.env_str : null;
-                if (layerName && env_str?.[layerName]) {
-                  env_str = encodeURIComponent(env_str?.[layerName]);
-                  final_url = `${final_url}&ENV=${env_str}`
-                } else if (env_str) {
-                  env_str = encodeURIComponent(env_str);
-                  final_url = `${final_url}&ENV=${env_str}`
-                }
-              }
+            {/* The bar (or the legend image), with the picker of its ramp at its right */}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "0.25rem" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {drawsOwnLegend && (
+                  <GltfLegend
+                    rampName={rampName}
+                    scale={scale}
+                    variableName={legendVariable?.name}
+                    marker={markedValue ?? undefined}
+                    ticks={otherValues}
+                  />
+                )}
+                {!drawsOwnLegend && legend_urls.map((legend_url, i) => {
+                  let final_url = legend_url;
+                  if (legend_url.includes("geoserver/wms")) {
+                    const layerName = legend_url.split("LAYER=")[1]?.replace(`${dataset.id}_`, "");
+                    let env_str = dataset.viz?.env_str ? dataset.viz?.env_str : null;
+                    if (layerName && env_str?.[layerName]) {
+                      env_str = encodeURIComponent(env_str?.[layerName]);
+                      final_url = `${final_url}&ENV=${env_str}`
+                    } else if (env_str) {
+                      env_str = encodeURIComponent(env_str);
+                      final_url = `${final_url}&ENV=${env_str}`
+                    }
+                  }
 
-              return (
-                <img
-                  key={`${uniqueId}-${i}`}
-                  alt={`${uniqueId} Legend`}
-                  src={`${final_url}`}
-                  style={{ maxWidth: "100%" }}
-                />
-              );
-            })}
-            {unitsText && (
-              <div data-testid="legend-units" style={{ fontSize: "0.85em", color: "#555", textAlign: "center" }}>
-                {unitsText}
+                  return (
+                    <img
+                      key={`${uniqueId}-${i}`}
+                      alt={`${uniqueId} Legend`}
+                      src={`${final_url}`}
+                      style={{ maxWidth: "100%" }}
+                    />
+                  );
+                })}
+                {/* Under the bar, at the left: the units, with what is not the default about the scale after them */}
+                {/* in brackets. A layer without a color scale has its units in the middle. */}
+                {(scaleNotes.length > 0 || unitsText) && (
+                  <div
+                    data-testid="legend-scale-line"
+                    style={{
+                      display: "flex", justifyContent: hasScale ? "flex-start" : "center", gap: "0.3em",
+                      fontSize: "0.85em", color: "#555",
+                    }}
+                  >
+                    {unitsText && <span data-testid="legend-units">{unitsText}</span>}
+                    {scaleNotes.length > 0 && (
+                      <span data-testid="legend-scale-name">
+                        {unitsText ? `(${scaleNotes.join(", ")})` : scaleNotes.join(", ")}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-            )}
-            {hasScale && (
-              <div data-testid="legend-scale-name" style={{ fontSize: "0.85em", color: "#555", textAlign: "center" }}>
-                {scaleName} scale
+              {picksRamp && (
+                <div style={{ flex: "none", height: "1.6rem", marginTop: "0.2rem" }}>
+                  <RampPicker
+                    id={`color-ramp-${dataset.id}`}
+                    options={options}
+                    value={rampName}
+                    onChange={handleRampChange}
+                    reversed={scale.reversed}
+                    onReversedChange={hasScale ? (reversed) => changeScale({ reversed }) : undefined}
+                  />
+                </div>
+              )}
+            </div>
+            {subtitleText && (
+              <div data-testid="legend-subtitle" style={{ fontSize: "0.85em", color: "#555" }}>
+                {subtitleText} UTC
               </div>
             )}
             {markedValue !== null && (
@@ -415,7 +420,7 @@ const LegendCard = ({
                 <Button
                   variant="link"
                   size="sm"
-                  className="p-0"
+                  className="p-0 text-body" // the text color of the card, not the green of a link
                   aria-expanded={advancedOpen}
                   aria-controls={advancedId}
                   onClick={() => setAdvancedOpen(!advancedOpen)}
@@ -507,11 +512,6 @@ const LegendCard = ({
                     )}
                   </div>
                 </Collapse>
-              </div>
-            )}
-            {subtitleText && (
-              <div data-testid="legend-subtitle" style={{ fontSize: "0.85em", color: "#555", marginTop: "0.5rem" }}>
-                {subtitleText} UTC
               </div>
             )}
           </div>
