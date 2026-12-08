@@ -53,10 +53,10 @@ export const DEFAULT_VALUE_RAMP = "white_blue";
 export const RAMP_TEXTURE_WIDTH = 256;
 export const LEGEND_TICK_COUNT = 5;
 
-/** Ordered as shown in the selector. Interpolators map t in 0..1 (min..max) to a CSS color string. */
+/** Ordered as shown in the ramp menu. Interpolators map t in 0..1 (min..max) to a CSS color string. */
 export const COLOR_RAMPS = [
-  { name: DEFAULT_RAMP, label: "Topo Atlas (default)", interpolator: piecewise(interpolateRgb, TOPO_ATLAS_COLORS) },
-  { name: DEFAULT_VALUE_RAMP, label: "White-Blue (default)", interpolator: interpolateRgb("white", "blue") },
+  { name: DEFAULT_RAMP, label: "Topo Atlas", interpolator: piecewise(interpolateRgb, TOPO_ATLAS_COLORS) },
+  { name: DEFAULT_VALUE_RAMP, label: "White-Blue", interpolator: interpolateRgb("white", "blue") },
   { name: "viridis", label: "Viridis", interpolator: interpolateViridis },
   { name: "plasma", label: "Plasma", interpolator: interpolatePlasma },
   { name: "inferno", label: "Inferno", interpolator: interpolateInferno },
@@ -93,9 +93,15 @@ export function rampsFor(dataset) {
   return [COLOR_RAMPS.find((ramp) => ramp.name === defaultName), ...others];
 }
 
-/** Options for a select input: the ramps of the dataset (see rampsFor). */
+/**
+ * Options for the ramp menu: the ramps of the dataset (see rampsFor), the dataset's default one marked as such in
+ * its label.
+ */
 export function rampOptions(dataset) {
-  return rampsFor(dataset).map(({ name, label }) => ({ value: name, label }));
+  const defaultName = defaultRampFor(dataset);
+  return rampsFor(dataset).map(({ name, label }) => ({
+    value: name, label: name === defaultName ? `${label} (default)` : label,
+  }));
 }
 
 /**
