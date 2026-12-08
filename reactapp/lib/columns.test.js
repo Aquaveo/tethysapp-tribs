@@ -4,12 +4,13 @@ import {
 import { makeMrfDataset, makeValueLayer } from "config/tests/mocks/meshMock";
 
 describe("supportsColumns", () => {
-  it("is true for node dynamic output written as a value layer", () => {
+  it("is true for node dynamic output and outlet hydrographs written as a value layer", () => {
     expect(supportsColumns(makeValueLayer())).toBe(true);
+    expect(supportsColumns({ ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" })).toBe(true);
   });
 
-  it("is false for other value layers and for node output without values files", () => {
-    expect(supportsColumns({ ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" })).toBe(false);
+  it("is false for basin output and for node output without values files", () => {
+    expect(supportsColumns({ ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" })).toBe(false);
     expect(supportsColumns({ ...makeMrfDataset(), dataset_type: "TRIBS_OUT_PIXEL" })).toBe(false);
     expect(supportsColumns(undefined)).toBe(false);
   });
@@ -31,6 +32,29 @@ describe("columnSizes", () => {
     const { radius, fullHeight } = columnSizes([[-106.5, 34.3], [-106.5, 34.4]]);
     expect(radius).toBeCloseTo(111.2, 1);
     expect(fullHeight).toBeCloseTo(1667.9, 1);
+  });
+
+  it("sizes the column of a layer's only node from the extent of the layer", () => {
+    // an outlet in a basin 0.1 degrees of latitude long: half its 11.1 km diagonal stands in for the spread
+    const { radius, fullHeight } = columnSizes([[-106.5, 34.3]], [-106.5, 34.3, -106.5, 34.4]);
+    expect(radius).toBeCloseTo(55.6, 1);
+    expect(fullHeight).toBeCloseTo(834.0, 1);
+  });
+
+  it("sizes two nodes or more from their own spread, whatever the extent of the layer", () => {
+    // two nodes 111 m apart in a basin 11.1 km long: as small as they were before the extent was known
+    const close = [[-106.5, 34.3], [-106.5, 34.301]];
+    expect(columnSizes(close, [-106.5, 34.3, -106.5, 34.4])).toEqual(columnSizes(close));
+    const apart = [[-106.5, 34.3], [-106.5, 34.4]];
+    expect(columnSizes(apart, [-107, 34, -106, 35])).toEqual(columnSizes(apart));
+  });
+
+  it("gives a layer's only node the smallest column when the extent is not one", () => {
+    const smallest = columnSizes([[-106.5, 34.3]]);
+    expect(smallest).toEqual({ radius: 15, fullHeight: 100 });
+    expect(columnSizes([[-106.5, 34.3]], [-106.5, 34.3, null, 34.4])).toEqual(smallest);
+    expect(columnSizes([[-106.5, 34.3]], [-180, -90, 180])).toEqual(smallest);
+    expect(columnSizes([[-106.5, 34.3]], "everywhere")).toEqual(smallest);
   });
 
   it("keeps neighboring columns apart", () => {

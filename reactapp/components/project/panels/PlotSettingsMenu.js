@@ -4,9 +4,12 @@ import Dropdown from "react-bootstrap/Dropdown";
 import { BsCheck, BsChevronLeft, BsGear } from "react-icons/bs";
 
 import MinimalDropdownToggle from "components/buttons/MinimalDropdownToggle";
+import { ROOT_SCALE } from "lib/rootAxis";
 
+// Plotly's axis types, and a square root scale, which Plotly does not have: the plot draws it (see lib/rootAxis)
 export const Y_AXIS_SCALE_OPTIONS = [
   { value: "linear", label: "Linear" },
+  { value: ROOT_SCALE, label: "Square root" },
   { value: "log", label: "Log" },
   { value: "-", label: "Auto" },
 ];
@@ -110,7 +113,7 @@ const PlotSettingsMenu = ({ yAxisScale, onYAxisScaleChange, variablesPanelOpen, 
 
 PlotSettingsMenu.propTypes = {
   yAxisScale: PropTypes.oneOf(Y_AXIS_SCALE_OPTIONS.map((option) => option.value)).isRequired,
-  onYAxisScaleChange: PropTypes.func.isRequired, // called with the chosen Plotly axis type ("linear", "log", "-")
+  onYAxisScaleChange: PropTypes.func.isRequired, // called with the chosen scale ("linear", "sqrt", "log", "-")
   variablesPanelOpen: PropTypes.bool,
   onToggleVariablesPanel: PropTypes.func.isRequired,
 };

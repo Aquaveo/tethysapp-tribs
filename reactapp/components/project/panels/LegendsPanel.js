@@ -38,6 +38,7 @@ const LegendsPanel = () => {
           variable={entry.variable}
           realizationName={entry.realizationName}
           onColorRampChange={entry.onColorRampChange}
+          onColorScalesChange={entry.onColorScalesChange}
           onColumnsChange={entry.onColumnsChange}
         />
       ))}

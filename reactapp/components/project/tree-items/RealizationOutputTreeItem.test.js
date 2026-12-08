@@ -1,5 +1,6 @@
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 import { mockBackend, mockBackendAfterEach } from "config/tests/mocks/backend";
 import RealizationOutputTreeItem from "./RealizationOutputTreeItem";
@@ -458,6 +459,11 @@ it("Registers the legend of the selected glTF variable at the current time step,
   expect(updateCallback).toHaveBeenCalledWith({
     id: dataset.id, attributes: { columns_3d: { enabled: true, scale: 2 } },
   });
+  // and the color scales of its variables, all of them at once
+  registerLegend.mock.calls.at(-1)[1].onColorScalesChange({ Nwt: { type: "sqrt" } });
+  expect(updateCallback).toHaveBeenCalledWith({
+    id: dataset.id, attributes: { color_scales: { Nwt: { type: "sqrt" } } },
+  });
   // (The legend card itself is covered by LegendCard.test.js.)
 });
 
@@ -516,6 +522,124 @@ it("Hands the Cesium clock to a value layer when it is revealed", async () => {
   );
 });
 
+
+describe("a layer that is hidden and shown again", () => {
+  /**
+   * The output in a tree that keeps what is shown, each dataset's selected layer and the series that drives the
+   * clock, as the app does. The dataset starts on its first variable (its Variables panel selects it as it
+   * mounts); `pick` selects another, as the legend and the Variables panel do. `swap` puts another dataset in the
+   * same place in the tree, as a deleted output or a new visualization does. `setActiveTimeSeries` tells what the
+   * clock was handed.
+   */
+  async function renderWithLiveLayers(first, { shown = true } = {}) {
+    const { backend } = await mockBackend();
+    const projectId = newUUID();
+    const setActiveTimeSeries = jest.fn();
+    const layers = { current: null };
+    let pick = null;
+    let swap = null;
+    const Tree = () => {
+      const [dataset, setDataset] = useState(first);
+      const [onMap, setOnMap] = useState(shown ? [first.id] : []);
+      const [selected, setSelected] = useState(shown ? {} : { [first.id]: DO_NOT_SET_LAYER });
+      const [driving, setDriving] = useState(null);
+      layers.current = selected;
+      pick = (name) => act(() => setSelected((previous) => ({ ...previous, [dataset.id]: name })));
+      swap = (next) => act(() => setDataset(next));
+      return (
+        <AppContext.Provider value={{ backend, csrf: "12345" }}>
+          <ProjectContext.Provider value={{ projectId, setProjectId: jest.fn(), openFolders: {}, closeFolder: jest.fn(), openFolder: jest.fn() }}>
+            <GraphicsWindowVisualsContext.Provider
+              value={{
+                visibleObjects: { [projectId]: onMap },
+                hideObject: (id) => setOnMap((ids) => ids.filter((other) => other !== id)),
+                revealObject: (id) => setOnMap((ids) => [...ids, id]),
+                setFramedObject: jest.fn(),
+                setZoomToExtent: jest.fn(),
+                visibleCZMLObject: selected,
+                setCZMLLayer: (id, name) => setSelected((previous) => ({ ...previous, [id]: name })),
+                setSelectedCZMLPoint: jest.fn(),
+                activeTimeSeries: driving,
+                setActiveTimeSeries: (series) => {
+                  setActiveTimeSeries(series);
+                  setDriving(series);
+                },
+                meshClockTime: null,
+              }}
+            >
+              <SidePanelContext.Provider value={{ showPanel: jest.fn(), hideSidePanel: jest.fn(), visibleSidePanel: [] }}>
+                <LegendsRegistryContext.Provider value={{ registerLegend: jest.fn(), unregisterLegend: jest.fn(), setShowLegends: jest.fn() }}>
+                  <RealizationOutputTreeItem dataset={dataset} onDelete={jest.fn()} onUpdate={jest.fn()} realizationIndex={0} />
+                </LegendsRegistryContext.Provider>
+              </SidePanelContext.Provider>
+            </GraphicsWindowVisualsContext.Provider>
+          </ProjectContext.Provider>
+        </AppContext.Provider>
+      );
+    };
+    render(<Tree />);
+    return {
+      layers, setActiveTimeSeries, user: userEvent.setup(), pick: (name) => pick(name), swap: (next) => swap(next),
+    };
+  }
+
+  /** The variables the clock was handed, in order. */
+  const handedTheClock = (setActiveTimeSeries) => setActiveTimeSeries.mock.calls.map(([series]) => series?.variableName);
+
+  it("comes back with the variable it showed, which alone takes the clock, not with its first one", async () => {
+    const dataset = makeValueLayer(); // Nwt_mm first, then Srf_mm
+    const { layers, setActiveTimeSeries, user, pick } = await renderWithLiveLayers(dataset);
+    expect(layers.current[dataset.id]).toBe("Nwt_mm");
+    pick("Srf_mm");
+    await user.click(screen.getByRole("button", { name: /Visible/ }));
+    expect(layers.current[dataset.id]).toBe(DO_NOT_SET_LAYER);
+    setActiveTimeSeries.mockClear();
+    await user.click(await screen.findByRole("button", { name: /Hidden/ }));
+    expect(layers.current[dataset.id]).toBe("Srf_mm");
+    expect(handedTheClock(setActiveTimeSeries)).toEqual(["Srf_mm"]);
+  });
+
+  it("comes back with the variable of a glTF mesh too", async () => {
+    const dataset = makeTimeSeriesMesh(); // Mu first, then Nwt
+    const { layers, setActiveTimeSeries, user, pick } = await renderWithLiveLayers(dataset);
+    pick("Nwt");
+    await user.click(screen.getByRole("button", { name: /Visible/ }));
+    setActiveTimeSeries.mockClear();
+    await user.click(await screen.findByRole("button", { name: /Hidden/ }));
+    expect(layers.current[dataset.id]).toBe("Nwt");
+    expect(handedTheClock(setActiveTimeSeries)).toEqual(["Nwt"]);
+  });
+
+  it("comes back with its first variable when the one it showed is no longer there", async () => {
+    const dataset = makeValueLayer();
+    const { layers, user, pick, swap } = await renderWithLiveLayers(dataset);
+    pick("Srf_mm");
+    await user.click(screen.getByRole("button", { name: /Visible/ }));
+    // the output was visualized again, without that variable
+    const variables = dataset.viz.variables.filter((variable) => variable.name !== "Srf_mm");
+    swap({ ...dataset, viz: { ...dataset.viz, variables } });
+    await user.click(await screen.findByRole("button", { name: /Hidden/ }));
+    expect(layers.current[dataset.id]).toBe("Nwt_mm");
+  });
+
+  it("does not come back with the variable another output showed in its place in the tree", async () => {
+    const dataset = makeValueLayer();
+    const { layers, user, pick, swap } = await renderWithLiveLayers(dataset);
+    pick("Srf_mm");
+    // that output is deleted: the next one, hidden so far, moves up into its place
+    const next = makeValueLayer("0c9d8e7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f");
+    swap(next);
+    await user.click(await screen.findByRole("button", { name: /Hidden/ }));
+    expect(layers.current[next.id]).toBe("Nwt_mm");
+  });
+
+  it("is shown with its first variable when it showed none before", async () => {
+    const dataset = makeValueLayer();
+    const { layers, user } = await renderWithLiveLayers(dataset, { shown: false });
+    await user.click(screen.getByRole("button", { name: /Hidden/ }));
+    expect(layers.current[dataset.id]).toBe("Nwt_mm");
+  });
+});
 
 describe("a shown layer and a clock nobody drives", () => {
   it("takes the clock with its selected variable when it is already shown as the project loads", async () => {

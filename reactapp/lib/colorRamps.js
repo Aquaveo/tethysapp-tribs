@@ -5,6 +5,7 @@
  * as its texture coordinate (v; 0 = the variable's minimum, 1 = its maximum) and carry one baked color ramp
  * texture. The default ramp here is that baked texture. Every other ramp is sampled in the browser from a small
  * texture built with d3-scale-chromatic (see GltfLayers getRampShader), so switching ramps never touches the files.
+ * The shader also places the values on the ramp by the layer's color scale (see lib/colorScale).
  *
  * Pure module: no cesium import, so it is cheap to test.
  */
@@ -25,12 +26,25 @@ import {
   interpolateYlGnBu,
 } from "d3-scale-chromatic";
 import { rgb } from "d3-color";
-import { interpolateRgb } from "d3-interpolate";
+import { interpolateRgb, piecewise } from "d3-interpolate";
 
 import { hasValues } from "lib/layerValues";
 
-/** The ramp baked into the glTF files (templates/color_ramps/TopoAtlasShader.png). It has no interpolator. */
+/**
+ * The ramp baked into the glTF files (templates/color_ramps/TopoAtlasShader.png). A mesh on it with a plain color
+ * scale is drawn with the baked texture; with any other scale (see lib/colorScale) it is sampled in the browser
+ * like every other ramp, from the colors below. Its legend is drawn from those colors either way, when the range
+ * of the variable is known (else the legend image written with the files is shown).
+ */
 export const DEFAULT_RAMP = "topo_atlas";
+// The baked ramp from its minimum to its maximum color: 33 evenly spaced rows of the image
+const TOPO_ATLAS_COLORS = [
+  "#2731c0", "#2d3eb7", "#344bae", "#3a58a5", "#41659c", "#477393", "#4e808a", "#548d81",
+  "#5b9a78", "#62a76f", "#6aae6a", "#75af69", "#7fb069", "#8ab068", "#95b167", "#a0b167",
+  "#aab266", "#a8aa61", "#a29f5b", "#9c9354", "#95884e", "#8f7c47", "#887140", "#82653a",
+  "#7b5a33", "#754e2d", "#805c3f", "#95775f", "#aa927e", "#bfac9e", "#d4c7bd", "#e8e2dd",
+  "#fdfdfd",
+];
 /**
  * The default ramp of value layers (node, outlet and basin output, see lib/layerValues.js): the white to blue the
  * server used to bake into them. They are colored in the browser, so the baked glTF ramp is not offered for them.
@@ -39,10 +53,10 @@ export const DEFAULT_VALUE_RAMP = "white_blue";
 export const RAMP_TEXTURE_WIDTH = 256;
 export const LEGEND_TICK_COUNT = 5;
 
-/** Ordered as shown in the selector. Interpolators map t in 0..1 (min..max) to a CSS color string. */
+/** Ordered as shown in the ramp menu. Interpolators map t in 0..1 (min..max) to a CSS color string. */
 export const COLOR_RAMPS = [
-  { name: DEFAULT_RAMP, label: "Topo Atlas (default)", interpolator: null },
-  { name: DEFAULT_VALUE_RAMP, label: "White-Blue (default)", interpolator: interpolateRgb("white", "blue") },
+  { name: DEFAULT_RAMP, label: "Topo Atlas", interpolator: piecewise(interpolateRgb, TOPO_ATLAS_COLORS) },
+  { name: DEFAULT_VALUE_RAMP, label: "White-Blue", interpolator: interpolateRgb("white", "blue") },
   { name: "viridis", label: "Viridis", interpolator: interpolateViridis },
   { name: "plasma", label: "Plasma", interpolator: interpolatePlasma },
   { name: "inferno", label: "Inferno", interpolator: interpolateInferno },
@@ -79,9 +93,15 @@ export function rampsFor(dataset) {
   return [COLOR_RAMPS.find((ramp) => ramp.name === defaultName), ...others];
 }
 
-/** Options for a select input: the ramps of the dataset (see rampsFor). */
+/**
+ * Options for the ramp menu: the ramps of the dataset (see rampsFor), the dataset's default one marked as such in
+ * its label.
+ */
 export function rampOptions(dataset) {
-  return rampsFor(dataset).map(({ name, label }) => ({ value: name, label }));
+  const defaultName = defaultRampFor(dataset);
+  return rampsFor(dataset).map(({ name, label }) => ({
+    value: name, label: name === defaultName ? `${label} (default)` : label,
+  }));
 }
 
 /**
@@ -96,12 +116,9 @@ export function resolveRampName(dataset, colorRamps) {
   return (ramps.find((ramp) => ramp.name === name) ?? ramps[0]).name;
 }
 
-/** The color `{ r, g, b }` (0..255) of a ramp at t in 0..1 (min..max); only for ramps with an interpolator. */
+/** The color `{ r, g, b }` (0..255) of a ramp at t in 0..1 (min..max). */
 export function rampColor(name, t) {
   const ramp = findRamp(name);
-  if (!ramp.interpolator) {
-    throw new Error(`Color ramp "${ramp.name}" is baked into the glTF files and cannot be sampled.`);
-  }
   const { r, g, b } = rgb(ramp.interpolator(Math.min(1, Math.max(0, t))));
   return { r: Math.round(r), g: Math.round(g), b: Math.round(b) };
 }
@@ -110,13 +127,10 @@ const texelCache = new Map();
 
 /**
  * RGBA bytes of a ``width`` x 1 texture of the ramp: texel i is the ramp color at i / (width - 1), so sampling at
- * u = v (the cell's normalized value) gives its color. Cached per ramp; only for ramps with an interpolator.
+ * u = v (the cell's normalized value) gives its color. Cached per ramp.
  */
 export function rampTexels(name, width = RAMP_TEXTURE_WIDTH) {
   const ramp = findRamp(name);
-  if (!ramp.interpolator) {
-    throw new Error(`Color ramp "${ramp.name}" is baked into the glTF files and has no texture.`);
-  }
   const key = `${ramp.name}:${width}`;
   if (!texelCache.has(key)) {
     const texels = new Uint8Array(width * 4);
@@ -129,13 +143,15 @@ export function rampTexels(name, width = RAMP_TEXTURE_WIDTH) {
   return texelCache.get(key);
 }
 
-/** Gradient stops ``[{offset: 0..1, color}]`` for drawing the ramp as a legend bar or swatch (CSS/SVG). */
-export function rampStops(name, count = 32) {
+/**
+ * Gradient stops ``[{offset: 0..1, color}]`` for drawing the ramp as a legend bar or swatch (CSS/SVG), from its
+ * minimum to its maximum color, or the other way round when `reversed`.
+ */
+export function rampStops(name, count = 32, reversed = false) {
   const ramp = findRamp(name);
-  if (!ramp.interpolator) return [];
   return Array.from({ length: count }, (_, i) => {
     const offset = i / (count - 1);
-    return { offset, color: rgb(ramp.interpolator(offset)).formatRgb() };
+    return { offset, color: rgb(ramp.interpolator(reversed ? 1 - offset : offset)).formatRgb() };
   });
 }
 
