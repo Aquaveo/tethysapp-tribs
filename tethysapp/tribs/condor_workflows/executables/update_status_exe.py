@@ -45,9 +45,9 @@ def run(workflow, resource_db_url, resource_id, resource_type):
 
 def loggable_args(args, password_position=None):
     """The job's arguments as they can go in its log: the password at ``password_position`` and the one in any url
-    (the database url: ``postgresql://user:password@host``) replaced by ``***``."""
+    (the database url: ``postgresql://user:password@host``, up to its last ``@``) replaced by ``***``."""
     return [
-        '***' if position == password_position else re.sub(r'(://[^/:@]*:)[^/@]*@', r'\1***@', str(arg))
+        '***' if position == password_position else re.sub(r'(://[^/:@]*:)[^/]*@', r'\1***@', str(arg))
         for position, arg in enumerate(args)
     ]
 
