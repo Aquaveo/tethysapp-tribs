@@ -298,6 +298,7 @@ export const DATASET_TYPE_MAPS = {
 export const HIDDEN_DATASET_TYPES = [
   "TRIBS_OUT_CNTRL", // Control File
   "TRIBS_OUT_RFT", // Hydrograph Runoff Types File
+  "TRIBS_OUTPUT_MESH", // The mesh tRIBS wrote with a realization's output, which the output is drawn on
 ];
 
 export const isHiddenDatasetType = (datasetType) => HIDDEN_DATASET_TYPES.includes(datasetType);
