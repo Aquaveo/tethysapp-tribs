@@ -56,9 +56,10 @@ def _read_point_series(collection_path, dataset_type, dataset_id, point_id, vari
     return df[NODE_TIME_COLUMN], df[variable]
 
 
-def _read_basin_series(collection_path, dataset_type, dataset_id, variable):
+def _read_basin_series(collection_path, dataset_type, dataset_id, variable, run_hours=None):
     """The times, the values and the units in the file of ``variable`` of a basin averaged (mrf or rft) dataset.
-    Reads only files, as ``_read_point_series``."""
+    Reads only files, as ``_read_point_series``. ``run_hours`` is the length of the run (see ``_run_hours``); when
+    None it is read from the file name."""
     extension = '.mrf' if dataset_type == Dataset.DatasetTypes.TRIBS_OUT_MRF else '.rft'
 
     # The first file by name, as the map layer uses
@@ -69,7 +70,7 @@ def _read_basin_series(collection_path, dataset_type, dataset_id, variable):
         raise ValueError(f'Output file not found in dataset with ID: "{dataset_id}".')
 
     # The series as the map layer shows it: without the rows tRIBS writes after the end of the run
-    df, units = read_basin_series(selected_out_file)
+    df, units = read_basin_series(selected_out_file, run_hours=run_hours)
     if variable not in df.columns:
         raise ValueError(
             f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
@@ -80,6 +81,15 @@ def _read_basin_series(collection_path, dataset_type, dataset_id, variable):
 
 def _collection_path(session, dataset):
     return dataset.file_collection_client.path
+
+
+def _run_hours(session, dataset):
+    """The length in hours (RUNTIME) of the run that wrote an output dataset: that of its realization, as the map
+    layer uses. None when the dataset has no realization with an input file."""
+    realizations = dataset.linked_realizations
+    if not realizations or realizations[0].input_file is None:
+        return None
+    return realizations[0].input_file.run_parameters.time_variables.RUNTIME
 
 
 class DatasetBackendHandler(RBH):
@@ -277,8 +287,9 @@ class DatasetBackendHandler(RBH):
             )
 
         collection_path = await session.run_sync(_collection_path, dataset)
+        run_hours = await session.run_sync(_run_hours, dataset)
         time, variable_data, file_units = await asyncio.to_thread(
-            _read_basin_series, collection_path, dataset.dataset_type, dataset_id, variable
+            _read_basin_series, collection_path, dataset.dataset_type, dataset_id, variable, run_hours
         )
         info = self._describe_timeseries_variable(dataset, variable, file_units=file_units)
 
