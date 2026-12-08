@@ -1,9 +1,10 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { datasetPropTypes } from "components/tree/propTypes";
 import { Model } from "resium";
 import { Cartesian3, CustomShader, LightingModel, TextureUniform, Transforms, UniformType } from "cesium";
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
+import { DO_NOT_SET_LAYER } from "constants/GraphicsWindowConstants";
 import extractLayerName from "lib/extractLayerName";
 import { RAMP_TEXTURE_WIDTH, isDefaultRamp, rampTexels, resolveRampName } from "lib/colorRamps";
 import { LOG, SQRT, ZERO_BYTES, isPlainScale, resolveColorScale } from "lib/colorScale";
@@ -258,12 +259,24 @@ const GltfLayer = ({ dataset }) => {
   const { projectId } = useContext(ProjectContext);
   const [slots, setSlots] = useState({ a: null, b: null, visible: "a" });
 
-  const desiredUrl = desiredGltfUrl(dataset, visibleCZMLObject, meshClockTime);
+  // A hidden dataset is left without a selected layer (see the tree items). While it is hidden the mesh keeps the
+  // variable it showed, not its first one: that model would be drawn for a moment when the dataset is shown again,
+  // until the model of the variable it comes back with has loaded. (A dataset that is shown without a selected
+  // layer is drawn with its first variable, as the cell probe reads it.)
+  const hidden = visibleObjects?.[projectId] !== undefined && !visibleObjects[projectId].includes(dataset.id);
+  const selected = visibleCZMLObject?.[dataset.id];
+  const lastSelectedRef = useRef(null);
+  if (selected && selected !== DO_NOT_SET_LAYER) lastSelectedRef.current = selected;
+  const layers = hidden && selected === DO_NOT_SET_LAYER && lastSelectedRef.current
+    ? { ...visibleCZMLObject, [dataset.id]: lastSelectedRef.current }
+    : visibleCZMLObject;
+
+  const desiredUrl = desiredGltfUrl(dataset, layers, meshClockTime);
 
   useEffect(() => {
     if (!desiredUrl) return;
     setSlots((prev) => {
-      const hidden = OTHER_SLOT[prev.visible];
+      const hidden = OTHER_SLOT[prev.visible]; // the slot that is not on screen
       if (prev[prev.visible] === desiredUrl) {
         // Already showing it; drop any load that is no longer wanted.
         return prev[hidden] === null ? prev : { ...prev, [hidden]: null };
@@ -298,7 +311,7 @@ const GltfLayer = ({ dataset }) => {
   // The color scale of the variable shown (see lib/colorScale). With the plain one the mesh is drawn as its files
   // were written; any other is applied in a shader of the variable, which follows the scale through its uniforms.
   const rampName = resolveRampName(dataset, colorRamps);
-  const variable = shownVariable(dataset, visibleCZMLObject);
+  const variable = shownVariable(dataset, layers);
   const scale = useMemo(() => resolveColorScale(dataset, variable, colorScales), [dataset, variable, colorScales]);
   const scaled = scale.min !== undefined && !isPlainScale(scale);
   const scaleKey = scaled ? `${dataset.id}:${variable.name}` : null;

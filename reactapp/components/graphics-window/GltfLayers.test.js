@@ -2,6 +2,7 @@
 import { act, render, screen } from "@testing-library/react";
 
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
+import { DO_NOT_SET_LAYER } from "constants/GraphicsWindowConstants";
 import { makeMesh, makeStaticMesh, makeTimeSeriesMesh } from "config/tests/mocks/meshMock";
 import GltfLayer, {
   desiredGltfUrl, getHillshadeShader, getRampShader, getScaleShader, scaleUniforms, holdScaleShader,
@@ -48,10 +49,17 @@ const renderLayer = (dataset, visibleCZMLObject, meshClockTime, colorRamps = {},
     </ProjectContext.Provider>
   );
   const utils = render(tree);
-  const rerenderAt = (time, selected = visibleCZMLObject) =>
+  const rerenderAt = (time, selected = visibleCZMLObject, shown = true) =>
     utils.rerender(
       <ProjectContext.Provider value={{ projectId }}>
-        <GraphicsWindowVisualsContext.Provider value={{ ...value, visibleCZMLObject: selected, meshClockTime: time }}>
+        <GraphicsWindowVisualsContext.Provider
+          value={{
+            ...value,
+            visibleObjects: { [projectId]: shown ? [dataset.id] : [] },
+            visibleCZMLObject: selected,
+            meshClockTime: time,
+          }}
+        >
           <GltfLayer dataset={dataset} />
         </GraphicsWindowVisualsContext.Provider>
       </ProjectContext.Provider>
@@ -122,6 +130,42 @@ describe("GltfLayer double buffering", () => {
     expect(models().map((m) => m.url)).toContain(nwt0);
     act(() => mockModelProps[nwt0].onReady());
     expect(models()).toEqual([{ url: nwt0, show: true }]);
+  });
+
+  it("keeps the variable it showed while its dataset is hidden, so it comes back without its first one", () => {
+    const dataset = makeTimeSeriesMesh(); // Mu first, then Nwt
+    const { rerenderAt } = renderLayer(dataset, { [dataset.id]: "Mu" }, T0);
+    rerenderAt(T0, { [dataset.id]: "Nwt" });
+    const nwt0 = "/media/" + dataset.viz.variables[1].timesteps[0].url;
+    act(() => mockModelProps[nwt0].onReady());
+    // hidden: the tree item leaves the dataset without a selected layer
+    rerenderAt(T0, { [dataset.id]: DO_NOT_SET_LAYER }, false);
+    expect(models().map((model) => model.url)).toEqual([nwt0]); // no model of Mu is loaded behind it
+    // and shown again with the variable it showed
+    rerenderAt(T0, { [dataset.id]: "Nwt" });
+    expect(models()).toEqual([{ url: nwt0, show: true }]);
+  });
+
+  it("is drawn with its first variable when it is shown without a selected layer, as the cell probe reads it", () => {
+    const dataset = makeTimeSeriesMesh();
+    const { rerenderAt } = renderLayer(dataset, { [dataset.id]: "Nwt" }, T0);
+    const mu0 = "/media/" + dataset.viz.variables[0].timesteps[0].url;
+    rerenderAt(T0, { [dataset.id]: DO_NOT_SET_LAYER }, true); // shown by the show-all of its realization
+    expect(models().map((model) => model.url)).toContain(mu0);
+  });
+
+  it("falls back to its first variable when the one it showed is no longer among its variables", () => {
+    const dataset = makeTimeSeriesMesh();
+    const { rerenderAt } = renderLayer(dataset, { [dataset.id]: "Gone" }, T0);
+    const mu0 = "/media/" + dataset.viz.variables[0].timesteps[0].url;
+    rerenderAt(T0, { [dataset.id]: DO_NOT_SET_LAYER }, false);
+    expect(models().map((model) => model.url)).toEqual([mu0]);
+  });
+
+  it("is drawn with its first variable while it has shown none yet", () => {
+    const dataset = makeTimeSeriesMesh();
+    renderLayer(dataset, { [dataset.id]: DO_NOT_SET_LAYER }, T0);
+    expect(models().map((model) => model.url)).toEqual(["/media/" + dataset.viz.variables[0].timesteps[0].url]);
   });
 
   it("shades every model with a viewer-fixed light instead of the sun", () => {
