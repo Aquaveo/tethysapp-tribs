@@ -313,6 +313,10 @@ variables under "More variables". Deferred:
     which freezes the page for about 4 s when the layer is shown or its variable is switched. Write it as a value
     layer like node, outlet and basin output (`generate_czml_for_sdf_station` in
     `tribs-adapter/tribs_adapter/common/czml_converters.py`); existing projects need the layer visualized again.
+  - *Plot a selected station's record.* Clicking a station point selects it but opens no time-series plot: the plot
+    panel is rendered only by realization output (`RealizationOutputTreeItem`), and the backend serves point series
+    only for node and outlet output (`DATASET_GET_PIXEL_TIMESERIES`) and basin series. Add a series request for
+    station (SDF/MDF) datasets and open the plot panel from the station's tree item.
   - *Unused legend drawing in `CZMLGenerator`.* Its PNG legend, legend factor and reversed-ramp code served the
     baked-color pixel/qout/mrf layers. Only station (SDF) layers use the generator now, without a legend: remove
     that code and its tests, or give station layers values files too.
