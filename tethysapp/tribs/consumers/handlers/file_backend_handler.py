@@ -1,13 +1,11 @@
-import asyncio
 import base64
 import logging
 import os
-import zipfile
-import aioshutil
 import uuid
 from aiopath import AsyncPath
 from asgiref.sync import sync_to_async
 
+from tethysapp.tribs import uploads
 from ..backend_actions import BackendActions
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
@@ -118,51 +116,9 @@ class FileBackendHandler(RBH):
                 await chunk_file.unlink()
 
     async def extract_zip_files(self, uploaded_files, target_dir):
-        """Check for zip files in the list of uploaded files and extract them.
-
-        Args:
-            uploaded_files: List of Path objects for uploaded files.
-            target_dir: Path object for the directory to extract the files to.
-        """
-        def _extract_if_zip(z, target_dir):
-            target_path = os.path.abspath(target_dir)
-            if zipfile.is_zipfile(z):
-                log.debug(f'Extracting zipfile: "{z}"')
-                with zipfile.ZipFile(z, 'r') as zf:
-                    for member in zf.namelist():
-                        member_path = os.path.abspath(os.path.join(target_path, member))
-                        if os.path.commonpath([target_path, member_path]) != target_path:
-                            raise ValueError(f'Attempted Path Traversal in Zip File: {member}')
-
-                    zf.extractall(target_path)
-                return True
-
-        for u in uploaded_files:
-            is_zip = await sync_to_async(_extract_if_zip)(u, target_dir)
-            # Remove only zip files that have been extracted, leave other files in place
-            if is_zip:
-                await u.unlink()
+        """Extract the zip files among ``uploaded_files`` into ``target_dir``; see ``uploads.extract_zip_files``."""
+        await sync_to_async(uploads.extract_zip_files, thread_sensitive=False)(uploaded_files, target_dir)
 
     async def flatten_directory(self, target_dir):
-        """Flatten the directory structure of the target directory.
-
-        Args:
-            target_dir: Path object for the directory to flatten.
-        """
-        target_path = AsyncPath(target_dir)
-
-        async def move_file(file_path, target_path):
-            target_file_path = target_path / file_path.name
-            # If a file with the same name already exists in the root, skip it
-            if await target_file_path.exists():
-                log.warning(f'File "{file_path.name}" already exists in the root, skipping...')
-                return
-            await aioshutil.move(str(file_path), target_file_path)
-
-        # Iterate over all files in the directory and its subdirectories
-        tasks = []
-        async for file_path in target_path.glob('**/*'):
-            if file_path.is_file():
-                tasks.append(move_file(file_path, target_path))
-
-        await asyncio.gather(*tasks)
+        """Move files in subdirectories up into ``target_dir``; see ``uploads.flatten_directory``."""
+        await sync_to_async(uploads.flatten_directory, thread_sensitive=False)(target_dir)

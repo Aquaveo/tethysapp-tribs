@@ -17,6 +17,7 @@ from .handlers import (
     WorkflowBackendHandler
 )
 from tethysapp.tribs.app import Tribs as app
+from tethysapp.tribs.project_access import user_can_access_project
 
 from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.exceptions import TokenError
@@ -45,38 +46,9 @@ def _get_user_from_jwt(token_str):
 
 @database_sync_to_async
 def _user_can_access_project(user, project_id, ws_path):
-    """
-    Same authorization check the HTTP views perform (AppUser.can_view).
-    Organization users can edit the project they can view, so this check is sufficient for the websocket connection.
-    """
-    from django.http import HttpRequest
-    from tribs_adapter.app_users import TribsAppUser
-    from tribs_adapter.resources import Project
-
+    """Websocket form of ``user_can_access_project``, on the app's persistent store database."""
     Session = app.get_persistent_store_database(app.DATABASE_NAME, as_sessionmaker=True)
-    session = Session()
-    try:
-        username = TribsAppUser.STAFF_USERNAME if user.is_staff else user.username
-        app_user = session.query(TribsAppUser).filter(TribsAppUser.username == username).one_or_none()
-        if app_user is None:
-            return False
-        # A user disabled via the app's Modify User page has app_user.is_active=False
-        # (Django's auth_user.is_active is left untouched), so check it here.
-        if not app_user.is_active:
-            return False
-        project = session.query(Project).get(project_id)
-        if project is None:
-            return False
-        # can_view only uses the request to resolve the active app for has_permission
-        request = HttpRequest()
-        request.user = user
-        request.path = ws_path
-        return app_user.can_view(session, request, project)
-    except Exception:
-        log.exception("Project access check failed for '%s'", user.username)
-        return False
-    finally:
-        session.close()
+    return user_can_access_project(Session, user, project_id, ws_path)
 
 
 AUTH_TIMEOUT_SECONDS = 10
