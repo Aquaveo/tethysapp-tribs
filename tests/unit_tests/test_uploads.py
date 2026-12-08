@@ -102,6 +102,7 @@ def test_complete_upload_missing_piece_changes_nothing(tmp_path):
     [{'name': '../a.txt', 'numChunks': 1}],
     [{'name': 'a.txt', 'numChunks': 0}],
     [{'name': 'a.txt'}],
+    [{'name': 'a.txt', 'numChunks': 1}, {'name': 'a.txt', 'numChunks': 1}],
 ])
 def test_complete_upload_rejects_malformed_file_lists(tmp_path, files):
     with pytest.raises(ValueError):

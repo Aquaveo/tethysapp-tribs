@@ -139,6 +139,9 @@ def complete_upload(upload_dir, files):
         if not isinstance(entry, dict):
             raise ValueError(f'Invalid files entry: {entry}')
         name = safe_basename(entry.get('name'), 'file name')
+        if name in expected:
+            # Pieces are stored by file name, so two files with one name would have overwritten each other's pieces.
+            raise ValueError(f'More than one file is named "{name}"')
         expected[name] = positive_int(entry.get('numChunks'), 'numChunks', MAX_CHUNKS)
 
     # Check every piece is present before changing anything, so a failed check can be retried after re-sending.
