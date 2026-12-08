@@ -106,6 +106,18 @@ describe("filterDatasets", () => {
     expect(otherDataset.dataset_type).toBe("TRIBS_OUT_MRF");
   });
 
+  it("leaves a realization's output mesh out of every group, the mesh group included", () => {
+    const withOutputMesh = [
+      ...serialized_project.datasets,
+      { id: "output-mesh", name: "Output Mesh", dataset_type: "TRIBS_OUTPUT_MESH" },
+    ];
+    for (const group of Object.values(ProjectConstants.DATASET_GROUPS)) {
+      const grouped = [filterDatasets(withOutputMesh, group)].flat();
+      const ids = grouped.flatMap((entry) => [entry, ...(entry.datasets ?? [])]).map((entry) => entry.id);
+      expect(ids).not.toContain("output-mesh");
+    }
+  });
+
   it("leaves hidden dataset types out of every group", () => {
     const hidden = ["TRIBS_OUT_CNTRL", "TRIBS_OUT_RFT"];
     const inProject = serialized_project.datasets.map((dataset) => dataset.dataset_type);
@@ -124,11 +136,12 @@ describe("shownLinkedDatasets", () => {
     { id: "mrf", dataset_type: "TRIBS_OUT_MRF" },
     { id: "cntrl", dataset_type: "TRIBS_OUT_CNTRL" },
     { id: "rft", dataset_type: "TRIBS_OUT_RFT" },
+    { id: "mesh", dataset_type: "TRIBS_OUTPUT_MESH" },
   ];
   const linked = (...ids) => ({ linked_datasets: ids.map((id) => ({ id, name: id })) });
 
   it("leaves out the linked datasets of hidden types, across realizations", () => {
-    const shown = shownLinkedDatasets([linked("mrf", "cntrl"), linked("rft"), linked()], datasets);
+    const shown = shownLinkedDatasets([linked("mrf", "cntrl", "mesh"), linked("rft"), linked()], datasets);
     expect(shown).toEqual([{ id: "mrf", name: "mrf" }]);
   });
 
