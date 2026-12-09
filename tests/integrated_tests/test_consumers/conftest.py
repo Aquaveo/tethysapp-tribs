@@ -133,7 +133,9 @@ async def mock_backend_app_get_ps_db(db_url, mocker):
     sync_engine = create_engine(db_url)
     sync_session_maker = sessionmaker(sync_engine)
 
-    def _get_ps_db(name, as_url=False, as_sessionmaker=False, **kwargs):
+    def _get_ps_db(name, as_url=False, as_sessionmaker=False, as_engine=False, **kwargs):
+        if as_engine:
+            return sync_engine
         if as_sessionmaker:
             return sync_session_maker
         # IMPORTANT: The BackendConsumer translates the normal database URL to an async URL
