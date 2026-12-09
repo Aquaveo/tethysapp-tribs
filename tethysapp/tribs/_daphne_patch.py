@@ -15,7 +15,8 @@ import logging
 
 log = logging.getLogger(__name__)
 
-# Generous ceiling above the largest expected upload. Do NOT use 0 (unlimited):
+# Generous ceiling above the largest expected websocket message
+# (scenario input files, dataset file lists). Do NOT use 0 (unlimited):
 # daphne warns that disables the limit and invites memory-exhaustion DoS.
 MAX_WS_SIZE = 64 * 1024 * 1024  # 64 MB
 
