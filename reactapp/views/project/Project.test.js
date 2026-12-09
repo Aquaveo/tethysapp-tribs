@@ -238,6 +238,12 @@ const setupProject = async () => {
 }
 
 describe("Project", () => {
+  it("Registers message handlers only for actions the backend knows", async () => {
+    const { backend } = await setupProject();
+    const knownActions = Object.values(backend.actions);
+    expect(Object.keys(backend.messageHandlers).filter((type) => !knownActions.includes(type))).toEqual([]);
+  });
+
   it("Should have all of the root folders", async () => {
     await setupProject();
     expect(screen.getByText(serialized_project.name)).toBeInTheDocument();
