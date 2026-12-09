@@ -144,6 +144,35 @@ def test_flatten_directory_keeps_existing_top_level_file(tmp_path):
     assert _files_in(tmp_path) == ['a.txt', 'b.txt', 'sub/a.txt']
 
 
+def _folders_in(directory):
+    return sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if p.is_dir())
+
+
+def test_flatten_directory_removes_emptied_folders_and_keeps_one_still_holding_a_file(tmp_path):
+    (tmp_path / 'a.txt').write_text('top')
+    (tmp_path / 'kept' / 'deeper').mkdir(parents=True)
+    (tmp_path / 'kept' / 'a.txt').write_text('name taken at the top')
+    (tmp_path / 'kept' / 'deeper' / 'c.txt').write_text('c')
+    (tmp_path / 'gone' / 'deeper' / 'empty').mkdir(parents=True)
+    (tmp_path / 'gone' / 'deeper' / 'd.txt').write_text('d')
+
+    uploads.flatten_directory(tmp_path)
+
+    assert _files_in(tmp_path) == ['a.txt', 'c.txt', 'd.txt', 'kept/a.txt']
+    assert _folders_in(tmp_path) == ['kept']
+
+
+def test_complete_upload_leaves_no_folders_from_a_zip(tmp_path):
+    _write(tmp_path, 'shapes.zip', 1, 1, _zip_bytes({
+        'shapes/data/geometry/w.shp': 'shp', 'shapes/data/attributes/w.dbf': 'dbf', 'shapes/w.prj': 'prj',
+    }))
+
+    names = uploads.complete_upload(tmp_path, [{'name': 'shapes.zip', 'numChunks': 1}])
+
+    assert names == ['w.dbf', 'w.prj', 'w.shp']
+    assert _folders_in(tmp_path) == []
+
+
 # Limits and refusals added after review
 
 def test_get_uploads_dir_rejects_non_canonical_uuid(tmp_path):

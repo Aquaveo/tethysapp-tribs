@@ -257,9 +257,9 @@ def extract_zip_files(uploaded_files, target_dir):
 
 
 def flatten_directory(target_dir):
-    """Move every file in a subdirectory of ``target_dir`` up into ``target_dir``.
+    """Move every file in a subdirectory of ``target_dir`` up into ``target_dir``, then remove the emptied folders.
 
-    A file whose name is already taken at the top level is left where it is, with a warning.
+    A file whose name is already taken at the top level is left where it is, with a warning, and so is its folder.
     """
     target_dir = Path(target_dir)
     for file_path in sorted(target_dir.glob('**/*')):
@@ -270,3 +270,9 @@ def flatten_directory(target_dir):
             log.warning(f'File "{file_path.name}" already exists in the root, skipping...')
             continue
         shutil.move(str(file_path), destination)
+
+    # Deepest first, so a folder whose only contents were emptied folders is empty by the time it's reached
+    folders = sorted((p for p in target_dir.glob('**/*') if p.is_dir()), key=lambda p: len(p.parts), reverse=True)
+    for folder in folders:
+        if not any(folder.iterdir()):
+            folder.rmdir()
