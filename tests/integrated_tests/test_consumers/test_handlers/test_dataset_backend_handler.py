@@ -1088,7 +1088,7 @@ async def test_dataset_receive_create_runs_slow_work_off_the_event_loop(
     action_id = str(uuid.uuid4())
     dataset_files = (test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt', )
     await mock_get_uploads_dir(project.id, action_id, dataset_files)
-    calls = _record_threads(mocker, 'new')
+    calls = _record_threads(mocker, 'new', 'generate_visualization')
 
     async with make_communicator(project.id) as communicator:
         payload = {"name": "Off the loop", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"}
@@ -1097,7 +1097,7 @@ async def test_dataset_receive_create_runs_slow_work_off_the_event_loop(
         )
 
     assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
-    assert [name for name, _ in calls] == ['new']
+    assert [name for name, _ in calls] == ['new', 'generate_visualization']
     assert all(thread != threading.get_ident() for _, thread in calls)
     assert len(await tribsutils.a_get_datasets(a_session, project)) == 1
 
@@ -1108,7 +1108,7 @@ async def test_dataset_receive_duplicate_runs_slow_work_off_the_event_loop(
 ):
     dataset = a_dataset_with_files
     project = await a_session.run_sync(_get_project, dataset)
-    calls = _record_threads(mocker, 'duplicate')
+    calls = _record_threads(mocker, 'duplicate', 'generate_visualization')
 
     async with make_communicator(project.id) as communicator:
         responses = await _send_and_receive(
@@ -1117,5 +1117,5 @@ async def test_dataset_receive_duplicate_runs_slow_work_off_the_event_loop(
 
     assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
     assert responses[-1]["payload"]["name"] == f"{dataset.name} (1)"
-    assert [name for name, _ in calls] == ['duplicate']
+    assert [name for name, _ in calls] == ['duplicate', 'generate_visualization']
     assert all(thread != threading.get_ident() for _, thread in calls)

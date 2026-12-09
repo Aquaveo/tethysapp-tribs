@@ -371,7 +371,14 @@ class DatasetBackendHandler(RBH):
         )
         try:
             spatial_manager = await self.get_spatial_manager()
-            await session.run_sync(dataset.generate_visualization, spatial_manager)
+
+            def _generate(worker_session, dataset_id):
+                # Runs in a worker thread: GeoServer requests and raster or mesh processing can take minutes
+                worker_session.get(Dataset, dataset_id).generate_visualization(worker_session, spatial_manager)
+
+            await self.run_in_worker(_generate, dataset.id)
+            # Load what the worker saved (the viz attributes) before this session writes the dataset again
+            await session.refresh(dataset)
             await self.set_status(session, dataset, dataset.STATUS_COMPLETE)
             await self.send_processing_progress(
                 session=session,
