@@ -415,11 +415,6 @@ const Project = ({ project, setProject }) => {
     deleteScenario(data);
   });
 
-  backend.on(backend.actions.SCENARIO_LINK_DATASET, (data) => {
-    // TODO Add tests for this.
-    updateScenario(data);
-  });
-
   backend.on(backend.actions.MESSAGE_ERROR, (error) => {
     // TODO Add tests for this.
     timeseriesRequestFailed(error.received); // a plot sheet may be waiting for the series that failed
@@ -602,11 +597,6 @@ const Project = ({ project, setProject }) => {
     } else {
       console.debug("Something isn't right with DATASET_DELETE")
     }
-  });
-
-  backend.on(backend.actions.SCENARIO_LINK_DATASET, (data) => {
-    // TODO Add tests for this.
-    updateScenario(data);
   });
 
   /************************ ScenarioData ************************/
