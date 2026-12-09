@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Cartesian2, Cartesian3, Entity, Ray, ScreenSpaceEventType } from "cesium";
 import { useCesium } from "resium";
 
-import { TWO_CELLS } from "config/tests/mocks/glbMock";
+import { TWO_CELLS, TWO_CELL_IDS } from "config/tests/mocks/glbMock";
 import { makeStaticMesh, makeTimeSeriesMesh, makeValueLayer } from "config/tests/mocks/meshMock";
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
 import { buildCells } from "lib/meshCells";
@@ -35,8 +35,14 @@ const PROJECT_ID = "project-1";
 const positions = Float32Array.from(TWO_CELLS.positions);
 const indices = Uint32Array.from(TWO_CELLS.indices);
 const mesh = {
-  positions, indices, cells: buildCells(indices, 8), texcoords: Float32Array.from(TWO_CELLS.texcoords),
+  positions,
+  indices,
+  cells: buildCells(indices, 8),
+  cellIds: Float32Array.from(TWO_CELL_IDS), // cell 0 is node 17, cell 1 node 42
+  texcoords: Float32Array.from(TWO_CELLS.texcoords),
 };
+// The same mesh from a file written before the backend wrote cell IDs
+const meshWithoutIds = { ...mesh, cellIds: null };
 
 /** A ray on the globe that comes straight down on a point of the mesh file of a dataset. */
 const rayOnto = (dataset, [x, z]) => {
@@ -82,16 +88,21 @@ describe("probeLayers", () => {
 
   it("gives the cell under the ray with its value in the variable's range", async () => {
     const hit = await probeLayers(rayOnto(dataset, ON_CELL_0), [layer], "/media/");
-    expect(hit).toMatchObject({ dataset, cell: 0, value: 2.5, url: layer.url });
+    expect(hit).toMatchObject({ dataset, cell: 0, cellId: 17, value: 2.5, url: layer.url });
     expect(hit.variable.name).toBe("Mu");
     expect(hit.distance).toBeCloseTo(10); // meters along the ray, from 10 above the mesh
     expect(loadMesh).toHaveBeenCalledWith(dataset.id, `/media/${layer.url}`);
   });
 
   it("gives a cell without a value as such, and nothing off the mesh", async () => {
-    expect(await probeLayers(rayOnto(dataset, ON_CELL_1), [layer], "/media/")).toMatchObject({ cell: 1, value: null });
+    expect(await probeLayers(rayOnto(dataset, ON_CELL_1), [layer], "/media/")).toMatchObject({ cell: 1, cellId: 42, value: null });
     expect(await probeLayers(rayOnto(dataset, OFF_MESH), [layer], "/media/")).toBeNull();
     expect(await probeLayers(rayOnto(dataset, ON_CELL_0), [], "/media/")).toBeNull();
+  });
+
+  it("gives no cell ID for a mesh file written without them", async () => {
+    loadMesh.mockResolvedValue(meshWithoutIds);
+    expect(await probeLayers(rayOnto(dataset, ON_CELL_0), [layer], "/media/")).toMatchObject({ cell: 0, cellId: null });
   });
 
   it("passes over a layer whose file cannot be read and still reads the others", async () => {
@@ -119,7 +130,7 @@ describe("valueText", () => {
 describe("CellProbe", () => {
   const dataset = makeTimeSeriesMesh();
   const URL_0 = dataset.viz.variables[0].timesteps[0].url; // the file shown at the start: Mu, first time step
-  const pin = (extra = {}) => ({ datasetId: dataset.id, cell: 0, value: 2.5, url: URL_0, ...extra });
+  const pin = (extra = {}) => ({ datasetId: dataset.id, cell: 0, cellId: 17, value: 2.5, url: URL_0, ...extra });
   let viewer;
   let target; // the point of the mesh the mouse is over
 
@@ -184,16 +195,24 @@ describe("CellProbe", () => {
     renderProbe();
     move(100, 200);
     const tooltip = await screen.findByTestId("cell-probe-tooltip");
-    expect(tooltip).toHaveTextContent("Mu: 2.50");
+    expect(tooltip).toHaveTextContent("Cell 17 · Mu: 2.50");
     expect(tooltip).toHaveStyle({ left: "114px", top: "214px" });
     expect(viewer.container).toContainElement(tooltip);
+  });
+
+  it("leaves the cell ID out for a mesh file written without them", async () => {
+    loadMesh.mockResolvedValue(meshWithoutIds);
+    renderProbe();
+    move();
+    const tooltip = await screen.findByTestId("cell-probe-tooltip");
+    expect(tooltip).toHaveTextContent(/^Mu: 2\.50$/);
   });
 
   it("says so when the cell has no value", async () => {
     target = ON_CELL_1;
     renderProbe();
     move();
-    expect(await screen.findByTestId("cell-probe-tooltip")).toHaveTextContent("Mu: No value");
+    expect(await screen.findByTestId("cell-probe-tooltip")).toHaveTextContent("Cell 42 · Mu: No value");
   });
 
   it("shows nothing off the mesh, over a feature drawn on it, or once the pointer leaves the map", async () => {
@@ -249,7 +268,7 @@ describe("CellProbe", () => {
     const user = userEvent.setup();
     const { setPinnedCell } = renderProbe({ pinnedCell: pin() });
     const pinned = screen.getByTestId("cell-probe-pinned");
-    expect(pinned).toHaveTextContent(dataset.name);
+    expect(pinned).toHaveTextContent(`Selected cell 17 · ${dataset.name}`);
     expect(pinned).toHaveTextContent("Mu: 2.50");
     await waitFor(() => expect(viewer.scene.primitives.add).toHaveBeenCalledTimes(1));
     const outline = viewer.scene.primitives.add.mock.calls[0][0];
@@ -257,6 +276,12 @@ describe("CellProbe", () => {
     expect(outline.get(0).positions).toHaveLength(5); // the four corners of the cell, closed
     await user.click(screen.getByRole("button", { name: "Clear selected cell" }));
     expect(setPinnedCell).toHaveBeenCalledWith(null);
+  });
+
+  it("names a pinned cell without an ID (from a file written without them) by its layer alone", async () => {
+    renderProbe({ pinnedCell: pin({ cellId: null }) });
+    expect(screen.getByTestId("cell-probe-pinned")).toHaveTextContent(`Selected cell · ${dataset.name}`);
+    await waitFor(() => expect(viewer.scene.primitives.add).toHaveBeenCalledTimes(1));
   });
 
   it("takes the outline off the map when the cell is let go", async () => {

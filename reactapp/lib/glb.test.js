@@ -1,4 +1,4 @@
-import { TWO_CELLS, makeGlb } from "config/tests/mocks/glbMock";
+import { TWO_CELLS, TWO_CELL_IDS, makeGlb } from "config/tests/mocks/glbMock";
 import { parseGlb } from "./glb";
 
 describe("parseGlb", () => {
@@ -8,6 +8,14 @@ describe("parseGlb", () => {
     expect(Array.from(mesh.indices)).toEqual(TWO_CELLS.indices);
     expect(Array.from(mesh.texcoords)).toEqual(TWO_CELLS.texcoords);
     expect(mesh.indices).toBeInstanceOf(Uint32Array);
+    expect(mesh.cellIds).toBeNull(); // a file written before the backend wrote cell IDs
+  });
+
+  it("reads the node ID of each vertex's cell", () => {
+    const mesh = parseGlb(makeGlb({ ...TWO_CELLS, cellIds: TWO_CELL_IDS }));
+    expect(Array.from(mesh.cellIds)).toEqual(TWO_CELL_IDS);
+    expect(Array.from(mesh.texcoords)).toEqual(TWO_CELLS.texcoords);
+    expect(Object.keys(parseGlb(makeGlb({ ...TWO_CELLS, cellIds: TWO_CELL_IDS }), { valuesOnly: true }))).toEqual(["texcoords"]);
   });
 
   it("refuses a file that is not a binary glTF", () => {

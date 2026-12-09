@@ -5,8 +5,8 @@
 import { parseGlb } from "lib/glb";
 import { buildCells } from "lib/meshCells";
 
-// The triangles and cells of a dataset: the same in every one of its files (each variable and time step only
-// changes the values), so they are kept from the first file read.
+// The triangles, cells and cell IDs of a dataset: the same in every one of its files (each variable and time step
+// only changes the values), so they are kept from the first file read.
 const geometryByDataset = new Map();
 // The most recently read files of each dataset. A failed one stays here too, so a file that cannot be read is
 // asked for (and reported) once, not on every move of the mouse. Kept per dataset, so that reading several layers
@@ -29,14 +29,16 @@ async function load(datasetId, url) {
     positions: parsed.positions,
     indices: parsed.indices,
     cells: buildCells(parsed.indices, parsed.positions.length / 3),
+    cellIds: parsed.cellIds,
   };
   geometryByDataset.set(datasetId, geometry);
   return { ...geometry, texcoords: parsed.texcoords };
 }
 
 /**
- * The mesh of a dataset with the values of one of its files: `{ positions, indices, cells, texcoords }`. Rejects
- * when the file cannot be fetched or read; the reason is written to the console once.
+ * The mesh of a dataset with the values of one of its files: `{ positions, indices, cells, cellIds, texcoords }`
+ * (`cellIds` is null for a file written without them, see lib/glb). Rejects when the file cannot be fetched or
+ * read; the reason is written to the console once.
  */
 export function loadMesh(datasetId, url) {
   if (!loadsByDataset.has(datasetId)) loadsByDataset.set(datasetId, new Map());

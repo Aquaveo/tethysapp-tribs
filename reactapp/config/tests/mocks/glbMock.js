@@ -1,5 +1,5 @@
-// Builds a small binary glTF (.glb) the way the backend writes mesh files: indices, positions, normals and texture
-// coordinates in one binary chunk, each in its own buffer view.
+// Builds a small binary glTF (.glb) the way the backend writes mesh files: indices, positions, texture coordinates
+// and (optionally) the cell ID of each vertex in one binary chunk, each in its own buffer view.
 
 const pad4 = (bytes) => {
   const padded = new Uint8Array(Math.ceil(bytes.length / 4) * 4);
@@ -7,12 +7,16 @@ const pad4 = (bytes) => {
   return padded;
 };
 
-/** A .glb ArrayBuffer of the given triangles. `positions` and `texcoords` are flat arrays, `indices` triples. */
-export function makeGlb({ positions, indices, texcoords, positionStride, jsonOverrides = {} }) {
+/**
+ * A .glb ArrayBuffer of the given triangles. `positions` and `texcoords` are flat arrays, `indices` triples;
+ * `cellIds` (one per vertex) is written as the `_CELL_ID` attribute when given.
+ */
+export function makeGlb({ positions, indices, texcoords, cellIds, positionStride, jsonOverrides = {} }) {
   const parts = [
     new Uint8Array(Uint32Array.from(indices).buffer),
     new Uint8Array(Float32Array.from(positions).buffer),
     new Uint8Array(Float32Array.from(texcoords).buffer),
+    ...(cellIds ? [new Uint8Array(Float32Array.from(cellIds).buffer)] : []),
   ];
   const offsets = [];
   let length = 0;
@@ -21,7 +25,11 @@ export function makeGlb({ positions, indices, texcoords, positionStride, jsonOve
   parts.forEach((part, i) => bin.set(part, offsets[i]));
   const json = {
     asset: { version: "2.0" },
-    meshes: [{ primitives: [{ attributes: { POSITION: 1, TEXCOORD_0: 2 }, indices: 0, mode: 4 }] }],
+    meshes: [{
+      primitives: [{
+        attributes: { POSITION: 1, TEXCOORD_0: 2, ...(cellIds ? { _CELL_ID: 3 } : {}) }, indices: 0, mode: 4,
+      }],
+    }],
     bufferViews: parts.map((part, i) => ({
       buffer: 0, byteOffset: offsets[i], byteLength: part.length, ...(i === 1 && positionStride ? { byteStride: positionStride } : {}),
     })),
@@ -29,6 +37,7 @@ export function makeGlb({ positions, indices, texcoords, positionStride, jsonOve
       { bufferView: 0, componentType: 5125, type: "SCALAR", count: indices.length },
       { bufferView: 1, componentType: 5126, type: "VEC3", count: positions.length / (positionStride ? positionStride / 4 : 3) },
       { bufferView: 2, componentType: 5126, type: "VEC2", count: texcoords.length / 2 },
+      ...(cellIds ? [{ bufferView: 3, componentType: 5126, type: "SCALAR", count: cellIds.length }] : []),
     ],
     ...jsonOverrides,
   };
@@ -59,3 +68,6 @@ export const TWO_CELLS = {
   indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
   texcoords: [0, 0.25, 0, 0.25, 0, 0.25, 0, 0.25, 1, 1, 1, 1, 1, 1, 1, 1],
 };
+
+// The node IDs of the two cells of TWO_CELLS, one per vertex: cell 0 is node 17, cell 1 node 42.
+export const TWO_CELL_IDS = [17, 17, 17, 17, 42, 42, 42, 42];
