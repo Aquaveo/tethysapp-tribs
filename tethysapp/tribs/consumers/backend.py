@@ -95,6 +95,11 @@ class BackendConsumer(AsyncConsumer):
         db_url = str(db_url).replace('postgresql', 'postgresql+asyncpg')
         self.engine = create_async_engine(db_url, connect_args={'ssl': False})
         self.sessionmaker = sessionmaker(self.engine, expire_on_commit=False, class_=AsyncSession)
+        # Synchronous sessions for slow work that handlers run in worker threads (see run_in_worker)
+        self.sync_sessionmaker = await database_sync_to_async(
+            app.get_persistent_store_database,
+            thread_sensitive=True,
+        )(app.DATABASE_NAME, as_sessionmaker=True)
         self.handlers = (
             DatasetBackendHandler(self),
             ProjectBackendHandler(self),
