@@ -133,15 +133,18 @@ async def mock_backend_app_get_ps_db(db_url, mocker):
     sync_engine = create_engine(db_url)
     sync_session_maker = sessionmaker(sync_engine)
 
-    def _get_ps_db(name, as_url=False, as_sessionmaker=False, as_engine=False, **kwargs):
-        if as_engine:
-            return sync_engine
+    def _get_ps_db(name, as_url=False, as_sessionmaker=False):
+        if as_url:
+            # IMPORTANT: The BackendConsumer translates the normal database URL to an async URL
+            return db_url
         if as_sessionmaker:
             return sync_session_maker
-        # IMPORTANT: The BackendConsumer translates the normal database URL to an async URL
-        return db_url
+        return sync_engine
 
-    mock_app.get_persistent_store_database.side_effect = _get_ps_db
+    # Autospec from the real method, so a keyword Tethys doesn't take fails here as it does in the app
+    mock_app.get_persistent_store_database = mocker.create_autospec(
+        app.get_persistent_store_database, side_effect=_get_ps_db
+    )
     yield mock_app
     sync_engine.dispose()
 
