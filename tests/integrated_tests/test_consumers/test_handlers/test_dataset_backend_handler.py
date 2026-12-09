@@ -6,6 +6,7 @@ import pytest
 from tribs_adapter.resources import Dataset, Scenario, Realization
 from tethysapp.tribs.consumers.backend_actions import BackendActions
 from tethysapp.tribs.consumers.exc import UserError
+from tethysapp.tribs.consumers.handlers.resource_backend_handler import UNEXPECTED_ERROR_MESSAGE
 from tethysapp.tribs.consumers.handlers.dataset_backend_handler import _read_basin_series, _read_point_series, \
     linked_to_text, visualization_hint
 
@@ -1288,3 +1289,39 @@ def test_read_basin_series_unreadable_file(tmp_path, mocker):
 )
 def test_linked_to_text(scenario_names, realization_names, text):
     assert linked_to_text(scenario_names, realization_names) == text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('make_action_id', [
+    lambda outside: '../../outside',
+    lambda outside: str(outside),
+    lambda outside: str(uuid.uuid4()).upper(),
+], ids=['relative-path', 'absolute-path', 'non-canonical-uuid'])
+async def test_dataset_receive_create_refuses_action_id_that_is_not_a_uuid(
+    a_session, a_empty_project, make_communicator, tribsutils, mock_get_uploads_dir, tmp_path, test_files,
+    make_action_id, caplog
+):
+    """A client that sends such an id is broken or tampered with: it gets the general message, the log the reason."""
+    project = a_empty_project
+    dataset_file = test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt'
+    await mock_get_uploads_dir(project.id, uuid.uuid4(), (dataset_file, ))
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'keep.txt').write_text('not an upload')
+    action_id = make_action_id(outside)
+
+    async with make_communicator(project.id) as communicator:
+        await communicator.send_json_to(
+            {
+                "action": {"id": action_id, "type": BackendActions.DATASET_CREATE},
+                "payload": {"name": "Escape", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"},
+            }
+        )
+        response = await communicator.receive_json_from()
+
+    assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
+    assert response["payload"]["message"] == UNEXPECTED_ERROR_MESSAGE
+    logged = [str(record.exc_info[1]) for record in caplog.records if record.exc_info]
+    assert f'Invalid action id: {action_id}' in logged, logged
+    assert (outside / 'keep.txt').exists()
+    assert await tribsutils.a_get_datasets(a_session, project) == []
