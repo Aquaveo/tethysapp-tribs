@@ -1,4 +1,5 @@
 import io
+import re
 import uuid
 import zipfile
 
@@ -193,6 +194,64 @@ def test_complete_upload_refuses_zip_named_file_that_is_not_a_zip(tmp_path, name
         uploads.complete_upload(tmp_path, [{'name': name, 'numChunks': 1}])
 
     assert (tmp_path / name).read_bytes() == data
+
+
+@pytest.mark.parametrize('entries, shown', [
+    ({'data': 'file', 'data/a.txt': 'in a folder'}, 'data'),
+    ({'data/a.txt': 'in a folder', 'data': 'file'}, 'data'),
+    ({'data': 'file', 'data/': ''}, 'data'),
+    ({'model/data': 'file', 'model/data/a.txt': 'in a folder'}, 'model/data'),
+    ({'./data': 'file', 'data//a.txt': 'in a folder'}, 'data'),
+], ids=['file-first', 'folder-first', 'folder-entry', 'nested', 'names-extract-normalizes'])
+def test_complete_upload_refuses_zip_with_file_and_folder_of_one_name(tmp_path, entries, shown):
+    _write(tmp_path, 'z.zip', 1, 1, _zip_bytes(entries))
+
+    message = f'Zip file "z.zip" holds a file and a folder both named "{shown}"'
+    with pytest.raises(ValueError, match=re.escape(message)):
+        uploads.complete_upload(tmp_path, [{'name': 'z.zip', 'numChunks': 1}])
+
+    assert _files_in(tmp_path) == ['z.zip']  # nothing unpacked
+
+
+@pytest.mark.parametrize('files, message', [
+    ({'data': b'plain file', 'z.zip': _zip_bytes({'data/a.txt': 'in a folder'})},
+     '"data" is a file in the uploaded files and a folder in zip file "z.zip"'),
+    ({'a.zip': _zip_bytes({'data': 'file'}), 'b.zip': _zip_bytes({'data/a.txt': 'in a folder'})},
+     '"data" is a file in zip file "a.zip" and a folder in zip file "b.zip"'),
+], ids=['uploaded-file-and-zip-folder', 'two-zips'])
+def test_complete_upload_refuses_file_and_folder_of_one_name_across_files(tmp_path, files, message):
+    for name, data in files.items():
+        _write(tmp_path, name, 1, 1, data)
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        uploads.complete_upload(tmp_path, [{'name': name, 'numChunks': 1} for name in files])
+
+    assert _files_in(tmp_path) == sorted(files)  # nothing unpacked
+
+
+def test_complete_upload_accepts_file_and_folder_with_different_names(tmp_path):
+    _write(tmp_path, 'z.zip', 1, 1, _zip_bytes({'data.txt': 'file', 'data/a.txt': 'in a folder'}))
+
+    names = uploads.complete_upload(tmp_path, [{'name': 'z.zip', 'numChunks': 1}])
+
+    assert names == ['a.txt', 'data.txt']
+
+
+@pytest.mark.parametrize('entries', [
+    {'data': 'file', 'data/a.txt': 'in a folder'},
+    {'data/a.txt': 'in a folder', 'data': 'file'},
+    {'data': 'file', 'data/': ''},
+], ids=['not-a-directory', 'is-a-directory', 'file-exists'])
+def test_extract_zip_files_refuses_file_and_folder_clash_without_server_path(tmp_path, entries):
+    # check_zip_files refuses these. Names differing only in case reach extract_zip_files on a disk that ignores case.
+    zip_path = tmp_path / 'z.zip'
+    zip_path.write_bytes(_zip_bytes(entries))
+
+    message = 'Zip file "z.zip" could not be unpacked: .*a file and a folder may share a name'
+    with pytest.raises(ValueError, match=message) as excinfo:
+        uploads.extract_zip_files([zip_path], tmp_path)
+
+    assert str(tmp_path) not in str(excinfo.value)
 
 
 # Limits and refusals added after review
