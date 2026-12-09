@@ -95,11 +95,13 @@ class BackendConsumer(AsyncConsumer):
         db_url = str(db_url).replace('postgresql', 'postgresql+asyncpg')
         self.engine = create_async_engine(db_url, connect_args={'ssl': False})
         self.sessionmaker = sessionmaker(self.engine, expire_on_commit=False, class_=AsyncSession)
-        # Synchronous sessions for slow work that handlers run in worker threads (see run_in_worker)
-        self.sync_sessionmaker = await database_sync_to_async(
+        # Synchronous sessions for slow work that handlers run in worker threads (see run_in_worker). Tethys makes a
+        # new engine on every call, so keep this one and dispose of it on disconnect.
+        self.sync_engine = await database_sync_to_async(
             app.get_persistent_store_database,
             thread_sensitive=True,
-        )(app.DATABASE_NAME, as_sessionmaker=True)
+        )(app.DATABASE_NAME, as_engine=True)
+        self.sync_sessionmaker = sessionmaker(bind=self.sync_engine)
         self.handlers = (
             DatasetBackendHandler(self),
             ProjectBackendHandler(self),
@@ -119,6 +121,8 @@ class BackendConsumer(AsyncConsumer):
         await self._cancel_auth_timeout()
         if getattr(self, "engine", None):
             await self.engine.dispose()
+        if getattr(self, "sync_engine", None):
+            await asyncio.to_thread(self.sync_engine.dispose)
         if getattr(self, "group_name", None):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
         log.debug("-----------WebSocket Disconnected-----------")
