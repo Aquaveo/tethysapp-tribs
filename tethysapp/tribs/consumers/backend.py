@@ -95,12 +95,13 @@ class BackendConsumer(AsyncConsumer):
         db_url = str(db_url).replace('postgresql', 'postgresql+asyncpg')
         self.engine = create_async_engine(db_url, connect_args={'ssl': False})
         self.sessionmaker = sessionmaker(self.engine, expire_on_commit=False, class_=AsyncSession)
-        # Synchronous sessions for slow work that handlers run in worker threads (see run_in_worker). Tethys makes a
-        # new engine on every call, so keep this one and dispose of it on disconnect.
+        # Synchronous sessions for slow work that handlers run in worker threads (see run_in_worker). With neither
+        # as_url nor as_sessionmaker, Tethys returns an engine, a new one on every call, so keep this one and dispose
+        # of it on disconnect.
         self.sync_engine = await database_sync_to_async(
             app.get_persistent_store_database,
             thread_sensitive=True,
-        )(app.DATABASE_NAME, as_engine=True)
+        )(app.DATABASE_NAME)
         self.sync_sessionmaker = sessionmaker(bind=self.sync_engine)
         self.handlers = (
             DatasetBackendHandler(self),
