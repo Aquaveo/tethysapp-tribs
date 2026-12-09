@@ -11,6 +11,7 @@ from tribs_adapter.common.output_variables import describe as describe_variable,
 from tribs_adapter.resources.dataset import DatasetTypes
 from ..backend_actions import BackendActions
 from ..exc import LinkedDatasetError
+from ...uploads import validate_uuid
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,8 @@ class DatasetBackendHandler(RBH):
     async def receive_create(self, event, action, data, session):
         """Handle received create dataset messages."""
         project = await self.get_project(session)
-        action_id = action.get('id')
+        # The action id names the upload directory, so refuse anything but a UUID (e.g. "../..")
+        action_id = validate_uuid(action.get('id'), 'action id')
         app_user = await self.get_app_user(session)
 
         # Locate files
