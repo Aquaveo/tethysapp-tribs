@@ -205,12 +205,18 @@ def check_zip_files(uploaded_files, target_dir):
     """Check that each zip file among ``uploaded_files`` can be unpacked safely into ``target_dir``.
 
     Refuses a file named ``.zip`` that isn't a zip file, and checks each zip's member paths, encryption and compression
-    method, so a bad zip is refused before any zip is unpacked.
+    method, so a bad zip is refused before any zip is unpacked. Also refuses an upload in which one path would be both a
+    file and a folder, such as a zip holding a file ``data`` and a folder ``data/``, or a zip folder named like another
+    uploaded file: unpacking can't create both.
 
     Raises:
         ValueError: naming the problem.
     """
     target_path = os.path.abspath(target_dir)
+    # For each path that unpacking makes a file or a folder (a tuple of names under target_dir), the zip it comes from,
+    # or None for an uploaded file
+    file_sources = {(Path(uploaded).name,): None for uploaded in uploaded_files}
+    folder_sources = {}
     for uploaded in uploaded_files:
         name = Path(uploaded).name
         if not zipfile.is_zipfile(uploaded):
@@ -231,16 +237,36 @@ def check_zip_files(uploaded_files, target_dir):
                             f'Zip file "{name}" uses an unsupported compression method; re-create it with standard '
                             f'(Deflate) compression'
                         )
+                    # The path extractall writes: it drops empty, "." and ".." parts
+                    parts = tuple(part for part in info.filename.split('/') if part not in ('', '.', '..'))
+                    for depth in range(1, len(parts)):
+                        folder_sources.setdefault(parts[:depth], name)
+                    if parts:
+                        (folder_sources if info.is_dir() else file_sources).setdefault(parts, name)
         except zipfile.BadZipFile as e:
             raise ValueError(f'Zip file "{name}" is damaged: {e}')
+
+    clashes = file_sources.keys() & folder_sources.keys()
+    if clashes:
+        path = min(clashes)
+        shown = '/'.join(path)
+        file_source, folder_source = file_sources[path], folder_sources[path]
+        if file_source == folder_source:
+            raise ValueError(
+                f'Zip file "{folder_source}" holds a file and a folder both named "{shown}"; rename one of them'
+            )
+        in_file_source = f'zip file "{file_source}"' if file_source else 'the uploaded files'
+        raise ValueError(
+            f'"{shown}" is a file in {in_file_source} and a folder in zip file "{folder_source}"; rename one of them'
+        )
 
 
 def extract_zip_files(uploaded_files, target_dir):
     """Extract each zip file among ``uploaded_files`` into ``target_dir``, then delete it. Other files are left alone.
 
     Raises:
-        ValueError: if a zip member would land outside ``target_dir`` (nothing from that zip is extracted), or a zip
-            turns out to be damaged while unpacking.
+        ValueError: if a zip member would land outside ``target_dir`` (nothing from that zip is extracted), a zip
+            turns out to be damaged while unpacking, or a file and a folder turn out to share a name.
     """
     target_path = os.path.abspath(target_dir)
     for uploaded in uploaded_files:
@@ -260,6 +286,14 @@ def extract_zip_files(uploaded_files, target_dir):
             # check_zip_files did not catch. RuntimeError includes NotImplementedError. OSError (e.g. a full disk) is
             # left to propagate: it is the server's problem, not the upload's.
             raise ValueError(f'Zip file "{name}" could not be unpacked: {e}')
+        except (FileExistsError, IsADirectoryError, NotADirectoryError) as e:
+            # A file and a folder with one name that check_zip_files did not see: names differing only in case, on a
+            # disk that ignores case. Name the path within the upload, not on the server.
+            where = os.path.relpath(e.filename, target_path) if e.filename else name
+            raise ValueError(
+                f'Zip file "{name}" could not be unpacked: {e.strerror}: "{where}"; a file and a folder may share a '
+                f'name'
+            )
         Path(uploaded).unlink()
 
 
