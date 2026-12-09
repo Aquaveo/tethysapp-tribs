@@ -16,6 +16,7 @@ import Panel from "components/panel/Panel";
 import MapToolbar from "components/project/MapToolbar";
 import LegendsPanel from "components/project/panels/LegendsPanel";
 import FileUploadToastMessage from "components/project/dialogs/FileUploadToastMessage";
+import ProcessingErrorMessage from "components/project/dialogs/ProcessingErrorMessage";
 
 // Tree Item Imports
 import TreeItem from "components/tree/TreeItem";
@@ -447,7 +448,12 @@ const Project = ({ project, setProject }) => {
       })
     } else if (progressData.progress.status === "Error") {
       toast.update(toastId, {
-        render: progressData.progress.message,
+        render: (
+          <ProcessingErrorMessage
+            message={progressData.progress.message}
+            details={progressData.progress.details}
+          />
+        ),
         type: "error",
         isLoading: false,
         autoClose: 5000,
