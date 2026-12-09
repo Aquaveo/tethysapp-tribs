@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "react-toastify";
 
@@ -15,12 +15,19 @@ import Project from "./Project";
 import { serialized_project } from "config/tests/mocks/projectContext";
 import { FRAME_OBJECT, HOME } from "constants/GraphicsWindowConstants";
 import newUUID from "lib/uuid";
+import apiClient from "react-tethys/services/api/client";
 
 afterEach(() => {
   mockBackendAfterEach();
 });
 
 jest.mock("components/graphics-window/GraphicsWindow");
+jest.mock("react-tethys/services/api/client", () => ({
+  __esModule: true,
+  ...jest.requireActual("react-tethys/services/api/client"),
+  default: { post: jest.fn(() => Promise.resolve({})) },
+  getFreshAccessToken: jest.fn(() => Promise.resolve("token")),
+}));
 jest.setTimeout(60000);
 
 const pauseFor = (milliseconds) =>
@@ -231,6 +238,12 @@ const setupProject = async () => {
 }
 
 describe("Project", () => {
+  it("Registers message handlers only for actions the backend knows", async () => {
+    const { backend } = await setupProject();
+    const knownActions = Object.values(backend.actions);
+    expect(Object.keys(backend.messageHandlers).filter((type) => !knownActions.includes(type))).toEqual([]);
+  });
+
   it("Should have all of the root folders", async () => {
     await setupProject();
     expect(screen.getByText(serialized_project.name)).toBeInTheDocument();
@@ -240,6 +253,28 @@ describe("Project", () => {
     expect(screen.getByText("Tabular Data")).toBeInTheDocument();
     expect(screen.getByText("Scenario Data")).toBeInTheDocument();
     expect(screen.getByText("Realization Data")).toBeInTheDocument();
+  });
+
+  it("Takes a failed upload's progress toast down and does not bring it back", async () => {
+    const { backend } = await setupProject();
+    const reportProgress = backend.messageHandlers[backend.actions.UPLOAD_FILE_PROGRESS];
+    toast.isActive.mockReturnValue(false);
+
+    act(() => reportProgress({ forActionId: "failed-upload", currFileName: "a.zip", progress: 0.5 }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(
+      "Upload in Progress for a.zip", expect.objectContaining({ toastId: "failed-upload" })
+    ));
+
+    act(() => reportProgress({ forActionId: "failed-upload", currFileName: "a.zip", failed: true }));
+    expect(toast.dismiss).toHaveBeenCalledWith("failed-upload");
+
+    // Another upload's progress re-runs every upload toast's effect; the failed one must not come back.
+    toast.mockClear();
+    act(() => reportProgress({ forActionId: "other-upload", currFileName: "b.zip", progress: 0.3 }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(
+      "Upload in Progress for b.zip", expect.objectContaining({ toastId: "other-upload" })
+    ));
+    expect(toast).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toastId: "failed-upload" }));
   });
 
   describe("Open Modals", () => {
@@ -441,27 +476,15 @@ describe("Project", () => {
       expect(invisibleNameError).not.toBeInTheDocument();
       expect(invisibleDatasetTypeError).not.toBeInTheDocument();
 
-      await expect(server).toReceiveMessage(
-        expect.stringContaining('"type":"UPLOAD_FILE"}')
+      // The file goes over HTTP (mocked apiClient); the action follows on the websocket once the upload completes.
+      const createMessage = JSON.parse(await server.nextMessage);
+      expect(createMessage.action.type).toBe("DATASET_CREATE");
+      expect(apiClient.post).toHaveBeenCalledWith(
+        expect.stringMatching(/upload\/complete\/$/),
+        expect.objectContaining({ forActionId: createMessage.action.id }),
+        expect.anything(),
       );
-
-      const forActionId = newUUID();
-      server.send(
-        JSON.stringify({
-          action: {
-            id: newUUID(),
-            type: backend.actions.UPLOAD_FILE_PROGRESS,
-          },
-          payload: {
-            'forActionId': forActionId,
-            'currFile': 1,
-            'numFiles': 1,
-            'currChunk': 1,
-            'numChunks': 1,
-            'currFileName': "chucknorris.png",
-          },
-        })
-      );
+      const forActionId = createMessage.action.id;
 
       rerender(projectRender({showAddMesh: false}));
       await waitFor(() => {
@@ -659,27 +682,15 @@ describe("Project", () => {
       expect(invisibleNameError).not.toBeInTheDocument();
       expect(invisibleDatasetTypeError).not.toBeInTheDocument();
 
-      await expect(server).toReceiveMessage(
-        expect.stringContaining('"type":"UPLOAD_FILE"}')
+      // The file goes over HTTP (mocked apiClient); the action follows on the websocket once the upload completes.
+      const createMessage = JSON.parse(await server.nextMessage);
+      expect(createMessage.action.type).toBe("DATASET_CREATE");
+      expect(apiClient.post).toHaveBeenCalledWith(
+        expect.stringMatching(/upload\/complete\/$/),
+        expect.objectContaining({ forActionId: createMessage.action.id }),
+        expect.anything(),
       );
-
-      const forActionId = newUUID();
-      server.send(
-        JSON.stringify({
-          action: {
-            id: newUUID(),
-            type: backend.actions.UPLOAD_FILE_PROGRESS,
-          },
-          payload: {
-            'forActionId': forActionId,
-            'currFile': 1,
-            'numFiles': 1,
-            'currChunk': 1,
-            'numChunks': 1,
-            'currFileName': "chucknorris.png",
-          },
-        })
-      );
+      const forActionId = createMessage.action.id;
 
       rerender(projectRender({showAddGIS: false}));
       await waitFor(() => {
@@ -806,27 +817,15 @@ describe("Project", () => {
       expect(invisibleNameError).not.toBeInTheDocument();
       expect(invisibleDatasetTypeError).not.toBeInTheDocument();
 
-      await expect(server).toReceiveMessage(
-        expect.stringContaining('"type":"UPLOAD_FILE"}')
+      // The file goes over HTTP (mocked apiClient); the action follows on the websocket once the upload completes.
+      const createMessage = JSON.parse(await server.nextMessage);
+      expect(createMessage.action.type).toBe("DATASET_CREATE");
+      expect(apiClient.post).toHaveBeenCalledWith(
+        expect.stringMatching(/upload\/complete\/$/),
+        expect.objectContaining({ forActionId: createMessage.action.id }),
+        expect.anything(),
       );
-
-      const forActionId = newUUID();
-      server.send(
-        JSON.stringify({
-          action: {
-            id: newUUID(),
-            type: backend.actions.UPLOAD_FILE_PROGRESS,
-          },
-          payload: {
-            'forActionId': forActionId,
-            'currFile': 1,
-            'numFiles': 1,
-            'currChunk': 1,
-            'numChunks': 1,
-            'currFileName': "chucknorris.png",
-          },
-        })
-      );
+      const forActionId = createMessage.action.id;
 
       rerender(projectRender({showAddRaster: false}));
       await waitFor(() => {
@@ -953,27 +952,15 @@ describe("Project", () => {
       expect(invisibleNameError).not.toBeInTheDocument();
       expect(invisibleDatasetTypeError).not.toBeInTheDocument();
 
-      await expect(server).toReceiveMessage(
-        expect.stringContaining('"type":"UPLOAD_FILE"}')
+      // The file goes over HTTP (mocked apiClient); the action follows on the websocket once the upload completes.
+      const createMessage = JSON.parse(await server.nextMessage);
+      expect(createMessage.action.type).toBe("DATASET_CREATE");
+      expect(apiClient.post).toHaveBeenCalledWith(
+        expect.stringMatching(/upload\/complete\/$/),
+        expect.objectContaining({ forActionId: createMessage.action.id }),
+        expect.anything(),
       );
-
-      const forActionId = newUUID();
-      server.send(
-        JSON.stringify({
-          action: {
-            id: newUUID(),
-            type: backend.actions.UPLOAD_FILE_PROGRESS,
-          },
-          payload: {
-            'forActionId': forActionId,
-            'currFile': 1,
-            'numFiles': 1,
-            'currChunk': 1,
-            'numChunks': 1,
-            'currFileName': "chucknorris.png",
-          },
-        })
-      );
+      const forActionId = createMessage.action.id;
 
       rerender(projectRender({showAddTabular: false}));
       await waitFor(() => {

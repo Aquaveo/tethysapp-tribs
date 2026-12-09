@@ -1,10 +1,94 @@
-import base64ArrayBuffer from "lib/base64ArrayBuffer";
 import newUUID from "lib/uuid.js";
 
 import { getTethysPortalHost } from "react-tethys/services/utilities";
 import { getAccessToken, onTokenChange } from "react-tethys/services/api/tokens";
-import { getFreshAccessToken, redirectToLogin } from "react-tethys/services/api/client";
+import apiClient, { getFreshAccessToken, redirectToLogin } from "react-tethys/services/api/client";
 import { toast } from "react-toastify";
+
+// Size of the pieces files are uploaded in, how many piece requests run at once, how many times a piece request that
+// failed for a network or server error is tried again, and the wait before the first retry (doubled each time).
+export const UPLOAD_PIECE_SIZE = 16 * 1024 * 1024;
+export const UPLOAD_CONCURRENCY = 3;
+export const UPLOAD_RETRIES = 2;
+export const UPLOAD_RETRY_DELAY_MS = 1000;
+// The server's limits (tethysapp/tribs/uploads.py), checked here so an upload is refused before anything is sent.
+export const UPLOAD_MAX_FILES = 500;
+export const UPLOAD_MAX_CHUNKS = 1024;
+export const UPLOAD_MAX_NAME_BYTES = 200;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Run ``request``, trying again after a wait on network errors and 5xx responses. A 4xx is the server refusing the
+ * request, and an aborted request (``signal``) is not tried again.
+ */
+async function withRetries(request, signal, delayMs = UPLOAD_RETRY_DELAY_MS) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      const status = error.response?.status;
+      const retryable = status === undefined || status >= 500;
+      if (!retryable || attempt >= UPLOAD_RETRIES || signal?.aborted) throw error;
+      // Back off with jitter: the failures worth retrying (a restarting pod, a dropped connection) take a moment.
+      await sleep(delayMs * 2 ** attempt * (0.5 + Math.random()));
+      if (signal?.aborted) throw error;
+    }
+  }
+}
+
+/**
+ * Check ``files`` against the server's limits and split them into pieces.
+ *
+ * Returns ``{ files: [{ name, numChunks }], pieces: [{ file, numChunks, currChunk, blob }] }``, or throws an Error
+ * naming the problem. An empty file is one empty piece, so the server still creates it.
+ */
+export function planUpload(files) {
+  if (files.length > UPLOAD_MAX_FILES) {
+    throw new Error(`an upload may have at most ${UPLOAD_MAX_FILES} files`);
+  }
+  const seen = new Set();
+  const plan = { files: [], pieces: [] };
+  for (const file of files) {
+    if (seen.has(file.name)) {
+      // Pieces are stored by file name, so two files with one name would overwrite each other.
+      throw new Error(`more than one file is named "${file.name}"`);
+    }
+    seen.add(file.name);
+    if (new Blob([file.name]).size > UPLOAD_MAX_NAME_BYTES) {  // UTF-8 bytes, as the server counts
+      throw new Error(`the file name "${file.name}" is too long`);
+    }
+    const numChunks = Math.max(1, Math.ceil(file.size / UPLOAD_PIECE_SIZE));
+    if (numChunks > UPLOAD_MAX_CHUNKS) {
+      throw new Error(`"${file.name}" is larger than ${UPLOAD_MAX_CHUNKS * UPLOAD_PIECE_SIZE / 1024 ** 3} GB`);
+    }
+    plan.files.push({ name: file.name, numChunks });
+    for (let i = 0; i < numChunks; i++) {
+      plan.pieces.push({
+        file,
+        numChunks,
+        currChunk: i + 1,
+        blob: file.slice(i * UPLOAD_PIECE_SIZE, (i + 1) * UPLOAD_PIECE_SIZE),
+      });
+    }
+  }
+  return plan;
+}
+
+/**
+ * Run ``task(item, index)`` for every item, at most ``concurrency`` at a time. Stops starting new tasks once
+ * ``signal`` is aborted; rejects with the first task's error.
+ */
+export async function runPool(items, concurrency, task, signal) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !signal?.aborted) {
+      const index = next++;
+      await task(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+}
 
 export default class Backend {
   constructor(rootUrl) {
@@ -20,6 +104,9 @@ export default class Backend {
     }
 
     this.rootUrl = rootUrl;
+    this.uploadRetryDelayMs = UPLOAD_RETRY_DELAY_MS;
+    // The editor page is .../project/<id>/editor/; uploads go to .../project/<id>/upload/.
+    this.uploadUrl = window.location.pathname.replace(/editor\/?$/, "upload/");
     this.webSocket = null;
     this.messageHandlers = {};
     this.pendingActions = {};
@@ -32,11 +119,6 @@ export default class Backend {
     this.reconnectInterval = 5000; // Time interval to attempt reconnection (5 seconds)
     this.isReconnecting = false;
     this.onConnectCallback = null;
-
-    // Setup the file upload complete handlers
-    this.on(this.actions.UPLOAD_FILE_COMPLETE, (data) => {
-      this.handle_upload_complete(data);
-    });
 
     // Register AUTHENTICATED action
     this.on(this.actions.AUTHENTICATED, () => {
@@ -92,9 +174,8 @@ export default class Backend {
 
   get actions() {
     return {
-      UPLOAD_FILE: "UPLOAD_FILE",
+      // Raised in the browser by upload_files; the server no longer sends it
       UPLOAD_FILE_PROGRESS: "UPLOAD_FILE_PROGRESS",
-      UPLOAD_FILE_COMPLETE: "UPLOAD_FILE_COMPLETE",
       PROJECT_DATA: "PROJECT_DATA",
       PROJECT_UPDATE: "PROJECT_UPDATE",
       REALIZATION_DATA: "REALIZATION_DATA",
@@ -239,14 +320,15 @@ export default class Backend {
     };
 
     if ('files' in actionMessage.payload) {
-      // Upload files
-      this.upload_files(actionMessage.payload.files, actionMessage.action.id);
-
-      // Remove files from the action message
+      const files = Array.from(actionMessage.payload.files ?? []);
+      // Remove files from the action message, and hold the message until the files are uploaded
       delete actionMessage.payload.files;
-
-      // Defer sending the action message until after files are uploaded
-      this.pendingActions[actionMessage.action.id] = actionMessage;
+      this.pendingActions[actionId] = actionMessage;
+      if (files.length) {
+        this.upload_files(files, actionId);
+      } else {
+        this.handle_upload_complete({ forActionId: actionId });
+      }
     } else {
       // Send the message
       this.send(this.serialize(actionMessage));
@@ -255,52 +337,88 @@ export default class Backend {
     return actionId;
   }
 
-  upload_files(files, forActionId) {
-    const actionId = newUUID();
-    const CHUNK_SIZE = 1024 * 1024; // 1MB
-    const numFiles = files.length;
-    const fileNames = Array.from(files).map((file) => file.name);
+  /**
+   * Upload files for an action over HTTP, then send the action held for them.
+   *
+   * Each file goes in pieces to the project's upload/chunk endpoint, a few requests at a time, then upload/complete
+   * assembles them in the action's upload directory on the server. Progress goes to the UPLOAD_FILE_PROGRESS handler
+   * as a fraction of all bytes, reaching 1 only once the files are assembled; a failure is reported to the same
+   * handler as ``failed: true``, after an error toast. The held action is dropped on failure.
+   */
+  async upload_files(files, forActionId) {
+    const fileList = Array.from(files);
+    const fileNames = fileList.map((file) => file.name);
+    const numFiles = fileList.length;
+    const label = numFiles === 1 ? fileNames[0] : `${numFiles} files`;
+    const abort = new AbortController();
+    let lastReported = -1;
 
-    for (let currFile = 0; currFile < files.length; currFile++) {
-      const file = files[currFile];
-      const reader = new FileReader();
-      const fileName = file.name;
-      const fileSize = file.size;
-      const fileType = file.type;
-      const numChunks = Math.ceil(file.size / CHUNK_SIZE);
-      let currChunk = 1;
-      let offset = 0;
-      reader.onload = (event) => {
-        let base64 = base64ArrayBuffer(event.target.result);
-        let actionMsg = this.serialize({
-          action: {
-            id: actionId,
-            type: this.actions.UPLOAD_FILE,
+    const notify = (update) => {
+      this.messageHandlers[this.actions.UPLOAD_FILE_PROGRESS]?.({
+        forActionId, numFiles, fileNames, currFileName: label, ...update,
+      });
+    };
+    const reportProgress = (progress) => {
+      // Whole-percent steps only (progress events fire far more often), and nothing once the upload has failed.
+      const percent = Math.floor(progress * 100);
+      if (abort.signal.aborted || percent <= lastReported) return;
+      lastReported = percent;
+      notify({ progress });
+    };
+
+    try {
+      const plan = planUpload(fileList);
+      const totalBytes = Math.max(1, plan.pieces.reduce((sum, piece) => sum + piece.blob.size, 0));
+      const sentBytes = new Array(plan.pieces.length).fill(0);
+      reportProgress(0);
+      // One token refresh up front, rather than one per concurrent request if the token expired while idle.
+      await getFreshAccessToken();
+
+      await runPool(plan.pieces, UPLOAD_CONCURRENCY, async (piece, index) => {
+        const form = new FormData();
+        form.append("forActionId", forActionId);
+        form.append("fileName", piece.file.name);
+        form.append("currChunk", piece.currChunk);
+        form.append("numChunks", piece.numChunks);
+        form.append("chunk", piece.blob, piece.file.name);
+        await withRetries(() => apiClient.post(`${this.uploadUrl}chunk/`, form, {
+          // apiClient defaults to JSON, which would make axios turn the FormData into JSON. With this axios leaves
+          // the header to the browser, which adds the multipart boundary.
+          headers: { "Content-Type": "multipart/form-data" },
+          signal: abort.signal,
+          onUploadProgress: (event) => {
+            sentBytes[index] = Math.min(event.loaded, piece.blob.size);
+            // Hold back the last step until the server has assembled the files.
+            reportProgress(Math.min(0.99, sentBytes.reduce((a, b) => a + b, 0) / totalBytes));
           },
-          payload: {
-            forActionId: forActionId,
-            fileNames: fileNames,
-            currFileName: fileName,
-            currFileSize: fileSize,
-            currFileType: fileType,
-            numChunks: numChunks,
-            currChunk: currChunk,
-            numFiles: numFiles,
-            currFile: currFile + 1,
-            chunk: base64,
-          },
-        });
-        this.send(actionMsg);
-        offset += event.target.result.byteLength;
-        currChunk += 1;
-        if (offset < file.size) {
-          reader.readAsArrayBuffer(file.slice(offset, offset + CHUNK_SIZE));
-        }
+        }), abort.signal, this.uploadRetryDelayMs);
+        sentBytes[index] = piece.blob.size;
+      }, abort.signal);
+
+      // Not retried: completing removes the pieces, so a repeat after a lost response would fail an upload that
+      // worked.
+      await apiClient.post(`${this.uploadUrl}complete/`, { forActionId, files: plan.files }, { signal: abort.signal });
+    } catch (error) {
+      abort.abort();  // stop the other piece requests
+      delete this.pendingActions[forActionId];
+      if (error.response?.status === 401 || error.message === "not authenticated") {
+        // The session has ended (the token could not be refreshed): log in again, as reconnect() does.
+        notify({ failed: true });
+        redirectToLogin();
+        return;
       }
-      // Trigger the first read
-      reader.readAsArrayBuffer(file.slice(offset, offset + CHUNK_SIZE));
+      const reason = error.response?.data?.error ?? error.message;
+      toast.error(`Upload failed for ${label}: ${reason}`, {
+        position: "top-right",
+        autoClose: false,
+        closeOnClick: true,
+      });
+      notify({ failed: true });
+      return;
     }
-    return actionId;
+    lastReported = -1;
+    reportProgress(1);
+    this.handle_upload_complete({ forActionId });
   }
 
   handle_upload_complete(data) {

@@ -23,7 +23,6 @@ from tethysext.atcore.models.app_users import AppUser, AppUsersBase
 from tribs_adapter.resources import Project, Dataset, Scenario, Realization
 from tethysapp.tribs.consumers.backend import BackendConsumer
 from tethysapp.tribs.consumers.handlers.resource_backend_handler import ResourceBackendHandler
-from tethysapp.tribs.consumers.handlers.file_backend_handler import FileBackendHandler
 from tethysapp.tribs.consumers.backend_actions import BackendActions
 
 
@@ -158,7 +157,7 @@ async def a_staff_app_user(a_session):
 @pytest_asyncio.fixture
 async def mock_get_uploads_dir(mocker, tmp_path):
     async def _get_uploads_dir_factory(project_id, action_id, files):
-        # Make action_id dir to simulate files uploaded previously by file upload handler
+        # Make action_id dir to simulate files uploaded previously through the upload/complete endpoint
         a_tmp_path = AsyncPath(tmp_path)
         uploads_dir = a_tmp_path / 'uploads' / str(project_id)
         action_uploads_dir = uploads_dir / str(action_id)
@@ -500,25 +499,3 @@ async def rbh(a_complete_project, a_session_maker, a_staff_app_user):
     rbh = ResourceBackendHandler(backend)
 
     return rbh
-
-
-@pytest_asyncio.fixture
-async def fbh(a_complete_project, a_session_maker, a_staff_app_user):
-    """Create a FileBackendHandler with a complete project."""
-    project = a_complete_project
-    backend = mock.AsyncMock(
-        sessionmaker=a_session_maker,
-        project_id=str(project.id),
-        scope={
-            'user': mock.MagicMock(username=a_staff_app_user.username, is_anonymous=False),
-            'url_route': {
-                'kwargs': {
-                    'resource_id': str(project.id),
-                }
-            }
-        }
-    )
-
-    fbh = FileBackendHandler(backend)
-
-    return fbh

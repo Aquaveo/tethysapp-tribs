@@ -1023,3 +1023,36 @@ async def test_dataset_receive_rft_timeseries_uses_the_units_row(
         payload = await _request_output_timeseries(communicator, dataset, 'Hsrf')
         assert (payload['name'], payload['label'], payload['units']) == ('Hsrf', 'Hsrf', 'm3/s')
         assert len(payload['y']) == len(payload['x']) > 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('make_action_id', [
+    lambda outside: '../../outside',
+    lambda outside: str(outside),
+    lambda outside: str(uuid.uuid4()).upper(),
+], ids=['relative-path', 'absolute-path', 'non-canonical-uuid'])
+async def test_dataset_receive_create_refuses_action_id_that_is_not_a_uuid(
+    a_session, a_empty_project, make_communicator, tribsutils, mock_get_uploads_dir, tmp_path, test_files,
+    make_action_id
+):
+    project = a_empty_project
+    dataset_file = test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt'
+    await mock_get_uploads_dir(project.id, uuid.uuid4(), (dataset_file, ))
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'keep.txt').write_text('not an upload')
+    action_id = make_action_id(outside)
+
+    async with make_communicator(project.id) as communicator:
+        await communicator.send_json_to(
+            {
+                "action": {"id": action_id, "type": BackendActions.DATASET_CREATE},
+                "payload": {"name": "Escape", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"},
+            }
+        )
+        response = await communicator.receive_json_from()
+
+    assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
+    assert response["payload"]["message"] == f'Invalid action id: {action_id}'
+    assert (outside / 'keep.txt').exists()
+    assert await tribsutils.a_get_datasets(a_session, project) == []
