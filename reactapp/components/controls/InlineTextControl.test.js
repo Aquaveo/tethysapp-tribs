@@ -133,3 +133,30 @@ it("Does not call save callback when save button is pressed with invalid default
   await user.click(saveButton);
   expect(mockCallback).not.toHaveBeenCalled();
 });
+
+it("Focuses the field and selects its text when it opens.", () => {
+  render(<InlineTextControl defaultValue="Foo" />);
+  const textInput = screen.getByRole("textbox");
+  expect(textInput).toHaveFocus();
+  expect([textInput.selectionStart, textInput.selectionEnd]).toEqual([0, 3]);
+});
+
+it("Keeps the typed text when its parent re-renders with new callbacks.", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<InlineTextControl onSave={() => {}} onCancel={() => {}} />);
+  await user.keyboard("Foo");
+  rerender(<InlineTextControl onSave={() => {}} onCancel={() => {}} />);
+  await user.keyboard("Bar");
+  expect(screen.getByRole("textbox")).toHaveValue("FooBar");
+});
+
+it("Saves once on enter after its parent re-renders with new callbacks.", async () => {
+  const user = userEvent.setup();
+  const save = jest.fn();
+  const { rerender } = render(<InlineTextControl onSave={(value) => save(value)} />);
+  rerender(<InlineTextControl onSave={(value) => save(value)} />);
+  rerender(<InlineTextControl onSave={(value) => save(value)} />);
+  await user.keyboard("Foo[Enter]");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith("Foo");
+});
