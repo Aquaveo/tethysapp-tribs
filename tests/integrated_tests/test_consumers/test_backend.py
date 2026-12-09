@@ -1,4 +1,5 @@
 import datetime
+import json
 import uuid
 from unittest import mock
 
@@ -389,3 +390,19 @@ async def test_auth_timeout_closes_socket(a_empty_project, make_communicator, mo
     async with make_communicator(a_empty_project.id, authenticate=False) as communicator:
         event = await communicator.receive_output(timeout=2)
         assert event == {"type": "websocket.close", "code": 4401}
+
+
+@pytest.mark.asyncio
+async def test_send_acknowledge_sends_message_acknowledge():
+    consumer = BackendConsumer()
+    consumer.send = mock.AsyncMock()
+
+    await consumer.send_acknowledge('Saved', BackendActions.DATASET_CREATE, {'id': '1234'}, {'foo': 'bar'})
+
+    message = json.loads(consumer.send.await_args.args[0]['text'])
+    assert message['action']['type'] == 'MESSAGE_ACKNOWLEDGE'
+    assert message['payload'] == {
+        'message': 'Saved',
+        'received': {'action': 'DATASET_CREATE', 'payload': {'id': '1234'}},
+        'details': {'foo': 'bar'},
+    }
