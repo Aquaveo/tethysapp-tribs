@@ -1,6 +1,5 @@
-import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { select } from "react-select-event";
 
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
@@ -32,7 +31,7 @@ const pickRamp = async (label) => {
 
 function renderCard({
   dataset, colorRamps = {}, colorScales = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null,
-  columns = {}, ...props
+  ...props
 }) {
   const setColorScale = jest.fn();
   const onColorScalesChange = jest.fn();
@@ -40,27 +39,23 @@ function renderCard({
   const setCZMLLayer = jest.fn();
   const setActiveTimeSeries = jest.fn();
   const onColorRampChange = jest.fn();
-  const setColumns = jest.fn();
-  const onColumnsChange = jest.fn();
   const utils = render(
     <GraphicsWindowVisualsContext.Provider
       value={{
         colorRamps, setColorRamp, colorScales, setColorScale, meshClockTime, selectedCZMLPoint, pinnedCell,
-        setCZMLLayer, setActiveTimeSeries, columns, setColumns,
+        setCZMLLayer, setActiveTimeSeries,
       }}
     >
       <LegendCard
         dataset={dataset}
         onColorRampChange={onColorRampChange}
         onColorScalesChange={onColorScalesChange}
-        onColumnsChange={onColumnsChange}
         {...props}
       />
     </GraphicsWindowVisualsContext.Provider>
   );
   return {
     ...utils, setColorRamp, onColorRampChange, setColorScale, onColorScalesChange, setCZMLLayer, setActiveTimeSeries,
-    setColumns, onColumnsChange,
   };
 }
 
@@ -629,7 +624,7 @@ describe("advanced settings", () => {
   const toggle = () => screen.getByRole("button", { name: "Advanced settings" });
   const settings = () => screen.getByTestId("legend-advanced-settings");
 
-  it("hold the scale, its range and the 3D columns, closed until they are asked for", async () => {
+  it("hold the scale and its range, closed until they are asked for", async () => {
     renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
     expect(toggle()).toHaveAttribute("aria-controls", settings().id);
@@ -641,7 +636,6 @@ describe("advanced settings", () => {
     expect(inside.getByLabelText("Min")).toBeInTheDocument();
     expect(inside.getByLabelText("Max")).toBeInTheDocument();
     expect(inside.getByRole("button", { name: "Reset" })).toBeInTheDocument();
-    expect(inside.getByLabelText("3D columns")).toBeInTheDocument();
     await userEvent.click(toggle());
     expect(toggle()).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(settings()).toHaveClass("show"));
@@ -661,11 +655,10 @@ describe("advanced settings", () => {
     expect(inside.queryByTestId("gltf-legend")).not.toBeInTheDocument();
   });
 
-  it("are there for a mesh (its scale) and not for a layer that has neither a scale nor columns", () => {
+  it("are there for a mesh (its scale) and not for a layer without a scale", () => {
     const mesh = makeTimeSeriesMesh();
     const { unmount } = renderCard({ dataset: mesh, uniqueId: "Nwt", variable: mesh.viz.variables[1] });
     expect(within(settings()).getByLabelText("Scale")).toBeInTheDocument();
-    expect(within(settings()).queryByLabelText("3D columns")).not.toBeInTheDocument();
     unmount();
     renderCard({ dataset: { id: "w1", name: "Raster", viz: { type: "wms", legend: [] } }, uniqueId: "w1" });
     expect(screen.queryByRole("button", { name: "Advanced settings" })).not.toBeInTheDocument();
@@ -781,76 +774,5 @@ describe("the ramp picker beside the bar", () => {
     await userEvent.click(rampButton());
     expect(screen.getByRole("menuitemradio", { name: "Topo Atlas (default)" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Reverse")).not.toBeInTheDocument();
-  });
-});
-
-describe("3D columns of node output", () => {
-  it("offers the switch for node and outlet output, not for basin output", () => {
-    const { unmount } = renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
-    expect(screen.getByLabelText("3D columns")).not.toBeChecked();
-    expect(screen.queryByLabelText(/Height scale/)).not.toBeInTheDocument(); // only while the columns are on
-    unmount();
-    const view = renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" }, uniqueId: "Nwt_mm" });
-    expect(screen.getByLabelText("3D columns")).not.toBeChecked();
-    view.unmount();
-    renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" }, uniqueId: "Nwt_mm" });
-    expect(screen.queryByLabelText("3D columns")).not.toBeInTheDocument();
-  });
-
-  it("switches the columns on right away and saves it on the dataset", async () => {
-    const dataset = makeValueLayer();
-    const { setColumns, onColumnsChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
-    await userEvent.click(screen.getByLabelText("3D columns"));
-    expect(setColumns).toHaveBeenCalledWith(dataset.id, { enabled: true, scale: 1 });
-    expect(onColumnsChange).toHaveBeenCalledWith({ enabled: true, scale: 1 });
-  });
-
-  it("shows the setting saved on the dataset, and the one of this session before it", () => {
-    const dataset = { ...makeValueLayer(), attributes: { columns_3d: { enabled: true, scale: 2 } } };
-    const { unmount } = renderCard({ dataset, uniqueId: "Nwt_mm" });
-    expect(screen.getByLabelText("3D columns")).toBeChecked();
-    expect(screen.getByLabelText("Height scale: 2×")).toHaveValue("2");
-    unmount();
-    renderCard({ dataset, uniqueId: "Nwt_mm", columns: { [dataset.id]: { enabled: true, scale: 0.5 } } });
-    expect(screen.getByLabelText("Height scale: 0.5×")).toHaveValue("0.5");
-  });
-
-  /** A card whose column setting is kept as the app keeps it, so what is saved can be checked. */
-  function renderStatefulCard(dataset, initial) {
-    const onColumnsChange = jest.fn();
-    const Card = () => {
-      const [columns, setAll] = useState({ [dataset.id]: initial });
-      const setColumns = (id, setting) => setAll((previous) => ({ ...previous, [id]: setting }));
-      return (
-        <GraphicsWindowVisualsContext.Provider value={{ colorRamps: {}, columns, setColumns }}>
-          <LegendCard dataset={dataset} uniqueId="Nwt_mm" onColumnsChange={onColumnsChange} />
-        </GraphicsWindowVisualsContext.Provider>
-      );
-    };
-    render(<Card />);
-    return { onColumnsChange };
-  }
-
-  it("scales the columns while the slider moves and saves the scale once, when it is let go", () => {
-    const { onColumnsChange } = renderStatefulCard(makeValueLayer(), { enabled: true, scale: 1 });
-    fireEvent.change(screen.getByLabelText(/Height scale/), { target: { value: "2" } });
-    fireEvent.change(screen.getByLabelText(/Height scale/), { target: { value: "3" } });
-    expect(screen.getByLabelText("Height scale: 3×")).toBeInTheDocument();
-    expect(onColumnsChange).not.toHaveBeenCalled();
-    fireEvent.pointerUp(screen.getByLabelText(/Height scale/));
-    fireEvent.blur(screen.getByLabelText(/Height scale/));
-    expect(onColumnsChange).toHaveBeenCalledTimes(1);
-    expect(onColumnsChange).toHaveBeenCalledWith({ enabled: true, scale: 3 });
-  });
-
-  it("saves a scale set with the keyboard, and nothing when a key changes nothing", () => {
-    const { onColumnsChange } = renderStatefulCard(makeValueLayer(), { enabled: true, scale: 1 });
-    const slider = screen.getByLabelText(/Height scale/);
-    fireEvent.keyUp(slider, { key: "Tab" });
-    expect(onColumnsChange).not.toHaveBeenCalled();
-    fireEvent.change(slider, { target: { value: "1.25" } });
-    fireEvent.keyUp(slider, { key: "ArrowRight" });
-    expect(onColumnsChange).toHaveBeenCalledTimes(1);
-    expect(onColumnsChange).toHaveBeenCalledWith({ enabled: true, scale: 1.25 });
   });
 });
