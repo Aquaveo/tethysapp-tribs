@@ -272,3 +272,11 @@ variables under "More variables". Deferred:
   (a damaged zip, a closed tab) leaves `<app workspace>/uploads/<project id>/<action id>/` behind; only DATASET_CREATE
   deletes its folder. Remove folders older than a day, for example from a periodic job or when a project is opened.
   The websocket upload left them behind too.
+- **Show changes in the other open tabs** (requested by Nathan, 2026-12-09, from manual test 7 of PR #35).
+  - *What's wrong:* the project editor's consumer joins a channel group per project (`project_editor_<id>`,
+    `consumers/backend.py`) but sends every reply only to the socket that asked. So a dataset, scenario or workflow
+    created, renamed or deleted in one tab doesn't appear in another tab, or for another user on the same project,
+    until they reload. It has never worked; it isn't a regression.
+  - *Fix:* also send the `*_DATA` and `*_DELETE` results to the group (`channel_layer.group_send`, plus a consumer
+    handler that forwards them to its socket).
+  - *Check:* the browser's handlers must cope with changes they didn't ask for (no pending action, no progress toast).
