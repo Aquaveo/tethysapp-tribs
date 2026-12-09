@@ -26,7 +26,7 @@ CHUNK_FILE_PATTERN = re.compile(r'^_.+\.chunk\.\d+$')
 # Largest piece accepted in one request. The client sends smaller pieces; this only bounds what a request can write.
 MAX_CHUNK_BYTES = 64 * 1024 * 1024
 # Most pieces one file may have, and most files one upload may have. The largest file is MAX_CHUNKS times the
-# client's piece size: 16 GB at the 16 MB pieces the HTTP client sends (1 GB at the websocket client's 1 MB pieces).
+# client's piece size: 16 GB at the 16 MB pieces the browser sends.
 MAX_CHUNKS = 1024
 MAX_FILES = 500
 # Longest file name accepted, in bytes. Leaves room for the piece and temporary-file decorations within the usual

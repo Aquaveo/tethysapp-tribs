@@ -157,7 +157,7 @@ async def a_staff_app_user(a_session):
 @pytest_asyncio.fixture
 async def mock_get_uploads_dir(mocker, tmp_path):
     async def _get_uploads_dir_factory(project_id, action_id, files):
-        # Make action_id dir to simulate files uploaded previously by file upload handler
+        # Make action_id dir to simulate files uploaded previously through the upload/complete endpoint
         a_tmp_path = AsyncPath(tmp_path)
         uploads_dir = a_tmp_path / 'uploads' / str(project_id)
         action_uploads_dir = uploads_dir / str(action_id)
