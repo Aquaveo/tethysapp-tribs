@@ -303,7 +303,8 @@ const AppContextProvider = ({ children }) => {
   const [visibleCZMLObject, setVisibleCZMLObject] = useState({});
   const [selectedCZMLPoint, setSelectedCZMLPoint] = useState(null);
   // The cell of a glTF mesh layer pinned by a click on the map, with its value at the time shown:
-  // { datasetId, cell, value, url } (see components/graphics-window/CellProbe; url is the file the value is from)
+  // { datasetId, cell, cellId, value, url } (see components/graphics-window/CellProbe; url is the file the value is
+  // from, cellId the node ID of the cell or null)
   const [pinnedCell, setPinnedCell] = useState(null);
   const [startDates, setStartDates] = useState([]);
   // The glTF mesh variable that currently drives the Cesium clock (see lib/meshTimeSeries makeActiveTimeSeries),
