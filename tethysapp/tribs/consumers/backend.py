@@ -2,7 +2,6 @@ import asyncio
 import datetime
 import json
 import logging
-import queue
 import uuid
 
 from channels.consumer import AsyncConsumer
@@ -13,7 +12,7 @@ from tethys_sdk.routing import consumer
 
 from .backend_actions import BackendActions
 from .handlers import (
-    DatasetBackendHandler, FileBackendHandler, ProjectBackendHandler, RealizationBackendHandler, ScenarioBackendHandler,
+    DatasetBackendHandler, ProjectBackendHandler, RealizationBackendHandler, ScenarioBackendHandler,
     WorkflowBackendHandler
 )
 from tethysapp.tribs.app import Tribs as app
@@ -57,7 +56,6 @@ AUTH_TIMEOUT_SECONDS = 10
 @consumer(name="project-editor-backend", url="project/{resource_id}/editor/")
 class BackendConsumer(AsyncConsumer):
     channel_layer_alias = app.package
-    file_q = queue.Queue()
 
     async def websocket_connect(self, event):
         self.authenticated = False
@@ -99,7 +97,6 @@ class BackendConsumer(AsyncConsumer):
         self.sessionmaker = sessionmaker(self.engine, expire_on_commit=False, class_=AsyncSession)
         self.handlers = (
             DatasetBackendHandler(self),
-            FileBackendHandler(self),
             ProjectBackendHandler(self),
             RealizationBackendHandler(self),
             ScenarioBackendHandler(self),
