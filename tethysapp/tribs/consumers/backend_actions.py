@@ -13,7 +13,7 @@ class BackendActions(StrEnum):
     DATASET_GET_PIXEL_TIMESERIES = auto()
     DATASET_GET_MRF_OR_RFT_TIMESERIES = auto()
     DATASET_PROCESSING_PROGRESS = auto()
-    MESSAGE_AKNOWLEDGE = auto()
+    MESSAGE_ACKNOWLEDGE = auto()
     MESSAGE_ERROR = auto()
     PROJECT_DATA = auto()
     PROJECT_UPDATE = auto()
