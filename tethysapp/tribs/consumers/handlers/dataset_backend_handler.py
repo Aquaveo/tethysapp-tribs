@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import threading
 import pandas as pd
 import aioshutil
 from pathlib import Path
@@ -15,6 +16,10 @@ from ...uploads import validate_uuid
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
+
+# Visualizations draw their legends with matplotlib's pyplot, which acts on one "current figure" for the whole process
+# and is not thread-safe. Generate one at a time.
+_VISUALIZATION_LOCK = threading.Lock()
 
 
 class DatasetBackendHandler(RBH):
@@ -50,7 +55,9 @@ class DatasetBackendHandler(RBH):
         items = [Path(f) async for f in action_uploads_dir.glob('*')]
         log.debug(f'Found {len(items)} files in action uploads directory: "{action_uploads_dir}"')
 
-        def _new_dataset(session, project_id, app_user_id, name, description, dataset_type, srid, items, relative_to):
+        def _new_dataset(
+            session, project_id, app_user_class, app_user_id, name, description, dataset_type, srid, items, relative_to
+        ):
             # Runs in a worker thread: copying the uploaded files into the file collection can take a while
             user = session.get(app_user_class, app_user_id) if app_user_id else None
             return Dataset.new(
@@ -66,12 +73,15 @@ class DatasetBackendHandler(RBH):
                 organizations=user.organizations if user else [],
             ).id
 
-        app_user_class = type(app_user)
+        name = await self.make_unique(data.get('name'), Dataset, project)
+        # Don't hold this session's transaction open while the worker copies files
+        await session.commit()
         new_dataset_id = await self.run_in_worker(
             _new_dataset,
             project_id=project.id,
+            app_user_class=type(app_user),
             app_user_id=app_user.id if app_user else None,
-            name=await self.make_unique(data.get('name'), Dataset, project),
+            name=name,
             description=data.get('description'),
             dataset_type=Dataset.DatasetTypes(data.get('dataset_type', 'UNKNOWN')),
             srid=data.get('srid'),
@@ -149,6 +159,8 @@ class DatasetBackendHandler(RBH):
                 name=name,
             ).id
 
+        # Don't hold this session's transaction open while the worker copies files
+        await session.commit()
         dup_dataset_id = await self.run_in_worker(
             _duplicate_dataset, og_dataset.id, user.username if user else 'unknown', name
         )
@@ -374,7 +386,8 @@ class DatasetBackendHandler(RBH):
 
             def _generate(worker_session, dataset_id):
                 # Runs in a worker thread: GeoServer requests and raster or mesh processing can take minutes
-                worker_session.get(Dataset, dataset_id).generate_visualization(worker_session, spatial_manager)
+                with _VISUALIZATION_LOCK:
+                    worker_session.get(Dataset, dataset_id).generate_visualization(worker_session, spatial_manager)
 
             await self.run_in_worker(_generate, dataset.id)
             # Load what the worker saved (the viz attributes) before this session writes the dataset again
@@ -405,7 +418,12 @@ class DatasetBackendHandler(RBH):
         # Clean up viz
         try:
             spatial_manager = await self.get_spatial_manager()
-            await session.run_sync(dataset.remove_visualization, spatial_manager)
+
+            def _remove(worker_session, dataset_id):
+                # Runs in a worker thread: GeoServer requests, slowest when GeoServer is what just failed
+                worker_session.get(Dataset, dataset_id).remove_visualization(worker_session, spatial_manager)
+
+            await self.run_in_worker(_remove, dataset.id)
         except Exception as e:
             log.exception(f'Failed to remove visualization for dataset with ID: "{dataset.id}". {e}')
 
