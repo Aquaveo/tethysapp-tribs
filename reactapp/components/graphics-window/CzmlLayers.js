@@ -5,12 +5,10 @@ import { CzmlDataSource, Model } from "resium";
 import { CallbackProperty, Cartesian3, ColorMaterialProperty, Transforms } from "cesium";
 import { featureColor } from "components/graphics-window/featureColor";
 import { makeSolidColorShader, setSolidColor } from "components/graphics-window/GltfLayers";
-import NodeColumns from "components/graphics-window/NodeColumns";
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
 import { useLayerValuesState } from "hooks/useLayerValues";
 import { resolveRampName } from "lib/colorRamps";
 import { resolveColorScale, smallestPositive } from "lib/colorScale";
-import { resolveColumns, supportsColumns } from "lib/columns";
 import extractLayerName from "lib/extractLayerName";
 import { featureValue, findValueVariable, hasValues, rowIndexForTime } from "lib/layerValues";
 
@@ -79,12 +77,10 @@ export function clearFeatureColors(dataSource, polygonAlpha = POLYGON_ALPHA) {
 const CzmlValueLayer = ({ dataset }) => {
   const TETHYS_MEDIA_URL = process.env.TETHYS_MEDIA_URL;
   const {
-    visibleCZMLObject, visibleObjects, meshClockTime, colorRamps, colorScales, columns,
+    visibleCZMLObject, visibleObjects, meshClockTime, colorRamps, colorScales,
   } = useContext(GraphicsWindowVisualsContext);
   const { projectId } = useContext(ProjectContext);
   const [dataSource, setDataSource] = useState(null);
-  // What the columns of node output were last drawn from (see below)
-  const lastColumnData = useRef(null);
 
   const variable = findValueVariable(dataset, visibleCZMLObject?.[dataset.id]);
   const { values, loading } = useLayerValuesState(variable ? TETHYS_MEDIA_URL + variable.values : null);
@@ -148,30 +144,8 @@ const CzmlValueLayer = ({ dataset }) => {
   const url = dataset.viz.url?.[0];
   if (!url) return null;
   const shown = Boolean(visibleObjects?.[projectId]?.includes(dataset.id));
-  // Node and outlet output can stand its values up as columns (see NodeColumns), switched on in the layer's legend
-  const columnSetting = supportsColumns(dataset) ? resolveColumns(dataset, columns) : null;
-  // While the values of a newly selected variable load, the columns keep those of the variable before (as the
-  // features keep their colors): dropping to stubs for that moment makes them jump.
-  if (variableValues) {
-    lastColumnData.current = { values: variableValues, scale };
-  } else if (!loading) {
-    lastColumnData.current = null;
-  }
-  const columnData = lastColumnData.current ?? { values: null, scale };
   return (
     <>
-      {columnSetting?.enabled && dataSource && (
-        <NodeColumns
-          dataSource={dataSource}
-          values={columnData.values}
-          row={columnData.values ? rowIndexForTime(columnData.values, meshClockTime) : 0}
-          rampName={rampName}
-          colorScale={columnData.scale}
-          scale={columnSetting.scale}
-          extent={dataset.viz.extent}
-          show={shown && Boolean(variable)}
-        />
-      )}
       <CzmlDataSource
         key={`czml-values-${dataset.id}-${url}`}
         data={TETHYS_MEDIA_URL + url}

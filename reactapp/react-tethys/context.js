@@ -75,8 +75,6 @@ const GraphicsWindowVisualsContext = createContext({
   setColorRamp: () => {},
   colorScales: {},
   setColorScale: () => {},
-  columns: {},
-  setColumns: () => {},
 });
 
 const SidePanelContext = createContext({
@@ -318,9 +316,6 @@ const AppContextProvider = ({ children }) => {
   // Color scale picked for a variable of a dataset in this session ({datasetId: {variable name: setting}}, see
   // lib/colorScale). Like the ramp it applies immediately and is also saved (attributes.color_scales).
   const [colorScales, setColorScales] = useState({});
-  // 3D column setting made for a node output dataset in this session ({datasetId: {enabled, scale}}, see
-  // lib/columns). Like the ramp it applies immediately and is also saved on the dataset (attributes.columns_3d).
-  const [columns, setAllColumns] = useState({});
 
   const setFramedObject = (extent, key) => {
     setNewFramedObject((prevObjects) => ({...prevObjects, [key]: extent}))
@@ -379,10 +374,6 @@ const AppContextProvider = ({ children }) => {
     }));
   };
 
-  const setColumns = (datasetID, setting) => {
-    setAllColumns((prevColumns) => ({ ...prevColumns, [datasetID]: setting }));
-  };
-
   const VisualsContextValue = {
     framedObject,
     setFramedObject,
@@ -409,8 +400,6 @@ const AppContextProvider = ({ children }) => {
     setColorRamp,
     colorScales,
     setColorScale,
-    columns,
-    setColumns,
   };
 
   const [visibleSidePanel, setVisibleSidePanel] = useState([]);

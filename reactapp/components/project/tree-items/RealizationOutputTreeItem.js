@@ -150,11 +150,6 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     handleUpdate({ id: dataset.id, attributes: { color_scales: settings } });
   };
 
-  // The 3D column setting of node and outlet output ({ enabled, scale }, see lib/columns), saved the same way
-  const handleColumnsChange = (setting) => {
-    handleUpdate({ id: dataset.id, attributes: { columns_3d: setting } });
-  };
-
   // The legend of the selected layer is listed in the global Legends panel while the dataset is shown; for glTF
   // output it follows the time step of the selected variable at the current clock time.
   const shown = Boolean(visibleObjects?.[projectId]?.includes(dataset.id));
@@ -170,7 +165,6 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     realizationName,
     onColorRampChange: handleColorRampChange,
     onColorScalesChange: handleColorScalesChange,
-    onColumnsChange: handleColumnsChange,
   });
 
   // A shown layer whose variable varies in time takes the Cesium clock when no layer drives it: a layer that is
