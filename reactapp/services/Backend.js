@@ -120,11 +120,6 @@ export default class Backend {
     this.isReconnecting = false;
     this.onConnectCallback = null;
 
-    // Setup the file upload complete handlers
-    this.on(this.actions.UPLOAD_FILE_COMPLETE, (data) => {
-      this.handle_upload_complete(data);
-    });
-
     // Register AUTHENTICATED action
     this.on(this.actions.AUTHENTICATED, () => {
       this.handle_authenticated();
@@ -179,9 +174,8 @@ export default class Backend {
 
   get actions() {
     return {
-      UPLOAD_FILE: "UPLOAD_FILE",
+      // Raised in the browser by upload_files; the server no longer sends it
       UPLOAD_FILE_PROGRESS: "UPLOAD_FILE_PROGRESS",
-      UPLOAD_FILE_COMPLETE: "UPLOAD_FILE_COMPLETE",
       PROJECT_DATA: "PROJECT_DATA",
       PROJECT_UPDATE: "PROJECT_UPDATE",
       REALIZATION_DATA: "REALIZATION_DATA",
