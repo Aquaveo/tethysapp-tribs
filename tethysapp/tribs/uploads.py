@@ -208,9 +208,12 @@ def check_zip_files(uploaded_files, target_dir):
     """
     target_path = os.path.abspath(target_dir)
     for uploaded in uploaded_files:
-        if not zipfile.is_zipfile(uploaded):
-            continue
         name = Path(uploaded).name
+        if not zipfile.is_zipfile(uploaded):
+            if name.lower().endswith('.zip'):
+                # Otherwise it would be kept as a plain file, and the dataset would get a zip it can't read
+                raise ValueError(f'Zip file "{name}" is not a valid zip file; it may be damaged or incomplete')
+            continue
         try:
             with zipfile.ZipFile(uploaded, 'r') as zf:
                 for info in zf.infolist():

@@ -173,6 +173,19 @@ def test_complete_upload_leaves_no_folders_from_a_zip(tmp_path):
     assert _folders_in(tmp_path) == []
 
 
+@pytest.mark.parametrize('name, data', [
+    ('not-a-zip.zip', b'This is a text file with a .zip name.'),
+    ('cut-in-half.ZIP', _zip_bytes({'a.txt': 'hello world ' * 100})[:100]),
+], ids=['text', 'truncated-uppercase-extension'])
+def test_complete_upload_refuses_zip_named_file_that_is_not_a_zip(tmp_path, name, data):
+    _write(tmp_path, name, 1, 1, data)
+
+    with pytest.raises(ValueError, match=f'Zip file "{name}" is not a valid zip file'):
+        uploads.complete_upload(tmp_path, [{'name': name, 'numChunks': 1}])
+
+    assert (tmp_path / name).read_bytes() == data
+
+
 # Limits and refusals added after review
 
 def test_get_uploads_dir_rejects_non_canonical_uuid(tmp_path):
