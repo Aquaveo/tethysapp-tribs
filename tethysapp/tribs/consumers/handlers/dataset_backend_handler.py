@@ -5,7 +5,7 @@ import pandas as pd
 import aioshutil
 from pathlib import Path
 
-from tribs_adapter.resources import Dataset
+from tribs_adapter.resources import Dataset, Project
 from tribs_adapter.common.output_variables import describe as describe_variable, kind_for_dataset_type, \
     split_unit_suffix
 from tribs_adapter.resources.dataset import DatasetTypes
@@ -50,33 +50,35 @@ class DatasetBackendHandler(RBH):
         items = [Path(f) async for f in action_uploads_dir.glob('*')]
         log.debug(f'Found {len(items)} files in action uploads directory: "{action_uploads_dir}"')
 
-        def _new_dataset(session, app_user, name, description, project, dataset_type, srid, items, relative_to):
-            created_by = app_user.username if app_user else 'unknown'
-            organizations = app_user.organizations if app_user else []
+        def _new_dataset(session, project_id, app_user_id, name, description, dataset_type, srid, items, relative_to):
+            # Runs in a worker thread: copying the uploaded files into the file collection can take a while
+            user = session.get(app_user_class, app_user_id) if app_user_id else None
             return Dataset.new(
                 session=session,
                 name=name,
                 description=description,
-                created_by=created_by,
-                project=project,
+                created_by=user.username if user else 'unknown',
+                project=session.get(Project, project_id),
                 dataset_type=dataset_type,
                 srid=srid,
                 items=items,
                 relative_to=relative_to,
-                organizations=organizations,
-            )
+                organizations=user.organizations if user else [],
+            ).id
 
-        new_dataset = await session.run_sync(
+        app_user_class = type(app_user)
+        new_dataset_id = await self.run_in_worker(
             _new_dataset,
-            app_user=app_user,
+            project_id=project.id,
+            app_user_id=app_user.id if app_user else None,
             name=await self.make_unique(data.get('name'), Dataset, project),
             description=data.get('description'),
-            project=project,
             dataset_type=Dataset.DatasetTypes(data.get('dataset_type', 'UNKNOWN')),
             srid=data.get('srid'),
             items=items,
             relative_to=action_uploads_dir,
         )
+        new_dataset = await self.get_dataset(session, new_dataset_id)
 
         # Clean-up action uploads directory
         log.debug(f'Cleaning up action uploads directory: "{action_uploads_dir}"')
@@ -139,14 +141,18 @@ class DatasetBackendHandler(RBH):
         user = self.backend_consumer.scope.get('user')
         name = await self.make_unique(og_dataset.name, Dataset, project)
 
-        def _duplicate_dataset(_, og_dataset, user, name):
+        def _duplicate_dataset(session, dataset_id, created_by, name):
+            # Runs in a worker thread: duplicating copies all of the dataset's files
             return Dataset.duplicate(
-                dataset=og_dataset,
-                created_by=user.username if user else 'unknown',
+                dataset=session.get(Dataset, dataset_id),
+                created_by=created_by,
                 name=name,
-            )
+            ).id
 
-        dup_dataset = await session.run_sync(_duplicate_dataset, og_dataset, user, name)
+        dup_dataset_id = await self.run_in_worker(
+            _duplicate_dataset, og_dataset.id, user.username if user else 'unknown', name
+        )
+        dup_dataset = await self.get_dataset(session, dup_dataset_id)
 
         # Generate visualization
         await self._generate_visualization(session, action, dup_dataset)

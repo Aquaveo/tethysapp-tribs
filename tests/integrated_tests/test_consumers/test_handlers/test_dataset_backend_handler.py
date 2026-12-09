@@ -1,3 +1,4 @@
+import threading
 import uuid
 from pathlib import Path
 
@@ -1056,3 +1057,65 @@ async def test_dataset_receive_create_refuses_action_id_that_is_not_a_uuid(
     assert response["payload"]["message"] == f'Invalid action id: {action_id}'
     assert (outside / 'keep.txt').exists()
     assert await tribsutils.a_get_datasets(a_session, project) == []
+
+
+def _record_threads(mocker, *method_names):
+    """Wrap the given Dataset methods so each call notes the thread it ran on, then runs the real method."""
+    calls = []
+    for method_name in method_names:
+        original = getattr(Dataset, method_name)
+
+        def _recording(*args, _name=method_name, _original=original, **kwargs):
+            calls.append((_name, threading.get_ident()))
+            return _original(*args, **kwargs)
+
+        mocker.patch.object(Dataset, method_name, side_effect=_recording, autospec=True)
+    return calls
+
+
+async def _send_and_receive(communicator, action_type, payload, responses, action_id=None):
+    action_id = action_id or str(uuid.uuid4())
+    await communicator.send_json_to({"action": {"id": action_id, "type": action_type}, "payload": payload})
+    return [await communicator.receive_json_from() for _ in range(responses)]
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_create_runs_slow_work_off_the_event_loop(
+    a_session, a_empty_project, make_communicator, tribsutils, mock_get_spatial_manager, mock_get_uploads_dir, mocker,
+    test_files
+):
+    project = a_empty_project
+    action_id = str(uuid.uuid4())
+    dataset_files = (test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt', )
+    await mock_get_uploads_dir(project.id, action_id, dataset_files)
+    calls = _record_threads(mocker, 'new')
+
+    async with make_communicator(project.id) as communicator:
+        payload = {"name": "Off the loop", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"}
+        responses = await _send_and_receive(
+            communicator, BackendActions.DATASET_CREATE, payload, responses=3, action_id=action_id
+        )
+
+    assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
+    assert [name for name, _ in calls] == ['new']
+    assert all(thread != threading.get_ident() for _, thread in calls)
+    assert len(await tribsutils.a_get_datasets(a_session, project)) == 1
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_duplicate_runs_slow_work_off_the_event_loop(
+    a_session, a_dataset_with_files, make_communicator, mock_get_spatial_manager, mocker
+):
+    dataset = a_dataset_with_files
+    project = await a_session.run_sync(_get_project, dataset)
+    calls = _record_threads(mocker, 'duplicate')
+
+    async with make_communicator(project.id) as communicator:
+        responses = await _send_and_receive(
+            communicator, BackendActions.DATASET_DUPLICATE, {"id": str(dataset.id)}, responses=3
+        )
+
+    assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
+    assert responses[-1]["payload"]["name"] == f"{dataset.name} (1)"
+    assert [name for name, _ in calls] == ['duplicate']
+    assert all(thread != threading.get_ident() for _, thread in calls)
