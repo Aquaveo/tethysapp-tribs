@@ -26,6 +26,10 @@ def _files_in(directory):
     return sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if p.is_file())
 
 
+def _folders_in(directory):
+    return sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if p.is_dir())
+
+
 # get_uploads_dir
 
 def test_get_uploads_dir(tmp_path):
@@ -144,10 +148,6 @@ def test_flatten_directory_keeps_existing_top_level_file(tmp_path):
     assert _files_in(tmp_path) == ['a.txt', 'b.txt', 'sub/a.txt']
 
 
-def _folders_in(directory):
-    return sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if p.is_dir())
-
-
 def test_flatten_directory_removes_emptied_folders_and_keeps_one_still_holding_a_file(tmp_path):
     (tmp_path / 'a.txt').write_text('top')
     (tmp_path / 'kept' / 'deeper').mkdir(parents=True)
@@ -164,6 +164,7 @@ def test_flatten_directory_removes_emptied_folders_and_keeps_one_still_holding_a
 
 def test_complete_upload_leaves_no_folders_from_a_zip(tmp_path):
     _write(tmp_path, 'shapes.zip', 1, 1, _zip_bytes({
+        'shapes/': '', 'shapes/empty/': '',  # folder entries, as Finder and Windows write them
         'shapes/data/geometry/w.shp': 'shp', 'shapes/data/attributes/w.dbf': 'dbf', 'shapes/w.prj': 'prj',
     }))
 
@@ -171,6 +172,14 @@ def test_complete_upload_leaves_no_folders_from_a_zip(tmp_path):
 
     assert names == ['w.dbf', 'w.prj', 'w.shp']
     assert _folders_in(tmp_path) == []
+
+
+@pytest.mark.parametrize('entries', [{'only/': '', 'only/folders/': ''}, {}], ids=['only-folders', 'empty'])
+def test_complete_upload_refuses_upload_left_with_no_files(tmp_path, entries):
+    _write(tmp_path, 'nothing.zip', 1, 1, _zip_bytes(entries))
+
+    with pytest.raises(ValueError, match='The upload has no files'):
+        uploads.complete_upload(tmp_path, [{'name': 'nothing.zip', 'numChunks': 1}])
 
 
 @pytest.mark.parametrize('name, data', [

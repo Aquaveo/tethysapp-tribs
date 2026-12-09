@@ -163,6 +163,9 @@ def complete_upload(upload_dir, files):
     extract_zip_files(uploaded, upload_dir)
     flatten_directory(upload_dir)
     names = sorted(p.name for p in upload_dir.iterdir() if p.is_file())
+    if not names:
+        # An empty zip, or one holding only folders: the dataset would have nothing in it
+        raise ValueError('The upload has no files; its zip files are empty or hold only folders')
     log.debug(f'Upload complete in "{upload_dir}": {names}')
     return names
 
@@ -201,7 +204,8 @@ def _remove_stray_pieces(upload_dir, keep):
 def check_zip_files(uploaded_files, target_dir):
     """Check that each zip file among ``uploaded_files`` can be unpacked safely into ``target_dir``.
 
-    Checks member paths, encryption and compression method, so a bad zip is refused before any zip is unpacked.
+    Refuses a file named ``.zip`` that isn't a zip file, and checks each zip's member paths, encryption and compression
+    method, so a bad zip is refused before any zip is unpacked.
 
     Raises:
         ValueError: naming the problem.
