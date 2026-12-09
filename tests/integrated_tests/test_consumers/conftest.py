@@ -114,6 +114,14 @@ async def a_session_maker(a_db_engine):
 
 
 @pytest_asyncio.fixture(scope="function")
+async def a_sync_session_maker(db_url, a_db_engine):
+    """Synchronous sessions on the same database, as the consumer makes for run_in_worker."""
+    sync_engine = create_engine(db_url)
+    yield sessionmaker(sync_engine)
+    sync_engine.dispose()
+
+
+@pytest_asyncio.fixture(scope="function")
 async def a_session(a_session_maker):
     async with a_session_maker() as s:
         yield s
@@ -125,13 +133,18 @@ async def mock_backend_app_get_ps_db(db_url, mocker):
     sync_engine = create_engine(db_url)
     sync_session_maker = sessionmaker(sync_engine)
 
-    def _get_ps_db(name, as_url=False, as_sessionmaker=False, **kwargs):
+    def _get_ps_db(name, as_url=False, as_sessionmaker=False):
+        if as_url:
+            # IMPORTANT: The BackendConsumer translates the normal database URL to an async URL
+            return db_url
         if as_sessionmaker:
             return sync_session_maker
-        # IMPORTANT: The BackendConsumer translates the normal database URL to an async URL
-        return db_url
+        return sync_engine
 
-    mock_app.get_persistent_store_database.side_effect = _get_ps_db
+    # Autospec from the real method, so a keyword Tethys doesn't take fails here as it does in the app
+    mock_app.get_persistent_store_database = mocker.create_autospec(
+        app.get_persistent_store_database, side_effect=_get_ps_db
+    )
     yield mock_app
     sync_engine.dispose()
 
@@ -480,11 +493,12 @@ async def a_rft_dataset_with_files(a_session, a_empty_project, test_files):
 
 
 @pytest_asyncio.fixture
-async def rbh(a_complete_project, a_session_maker, a_staff_app_user):
+async def rbh(a_complete_project, a_session_maker, a_sync_session_maker, a_staff_app_user):
     """Create a ResourceBackendHandler with a complete project."""
     project = a_complete_project
     backend = mock.AsyncMock(
         sessionmaker=a_session_maker,
+        sync_sessionmaker=a_sync_session_maker,
         project_id=str(project.id),
         scope={
             'user': mock.MagicMock(username=a_staff_app_user.username, is_anonymous=False),

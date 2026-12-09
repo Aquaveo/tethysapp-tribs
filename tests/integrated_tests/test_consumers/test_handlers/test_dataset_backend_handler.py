@@ -1,3 +1,4 @@
+import threading
 import uuid
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import pytest
 
 from tribs_adapter.resources import Dataset, Scenario, Realization
 from tethysapp.tribs.consumers.backend_actions import BackendActions
+from tethysapp.tribs.consumers.handlers import dataset_backend_handler
 
 
 def _get_project_file_collections(session, project):
@@ -1056,3 +1058,112 @@ async def test_dataset_receive_create_refuses_action_id_that_is_not_a_uuid(
     assert response["payload"]["message"] == f'Invalid action id: {action_id}'
     assert (outside / 'keep.txt').exists()
     assert await tribsutils.a_get_datasets(a_session, project) == []
+
+
+def _record_threads(mocker, *method_names):
+    """Wrap the given Dataset methods so each call notes the thread it ran on, then runs the real method."""
+    calls = []
+    for method_name in method_names:
+        original = getattr(Dataset, method_name)
+
+        def _recording(*args, _name=method_name, _original=original, **kwargs):
+            calls.append((_name, threading.get_ident()))
+            return _original(*args, **kwargs)
+
+        mocker.patch.object(Dataset, method_name, side_effect=_recording, autospec=True)
+    return calls
+
+
+async def _send_and_receive(communicator, action_type, payload, responses, action_id=None):
+    action_id = action_id or str(uuid.uuid4())
+    await communicator.send_json_to({"action": {"id": action_id, "type": action_type}, "payload": payload})
+    return [await communicator.receive_json_from() for _ in range(responses)]
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_create_runs_slow_work_off_the_event_loop(
+    a_session, a_empty_project, make_communicator, tribsutils, mock_get_spatial_manager, mock_get_uploads_dir, mocker,
+    test_files
+):
+    project = a_empty_project
+    action_id = str(uuid.uuid4())
+    dataset_files = (test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt', )
+    await mock_get_uploads_dir(project.id, action_id, dataset_files)
+    calls = _record_threads(mocker, 'new', 'generate_visualization')
+
+    async with make_communicator(project.id) as communicator:
+        payload = {"name": "Off the loop", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"}
+        responses = await _send_and_receive(
+            communicator, BackendActions.DATASET_CREATE, payload, responses=3, action_id=action_id
+        )
+
+    assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
+    assert [name for name, _ in calls] == ['new', 'generate_visualization']
+    assert all(thread != threading.get_ident() for _, thread in calls)
+    assert len(await tribsutils.a_get_datasets(a_session, project)) == 1
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_duplicate_runs_slow_work_off_the_event_loop(
+    a_session, a_dataset_with_files, make_communicator, mock_get_spatial_manager, mocker
+):
+    dataset = a_dataset_with_files
+    project = await a_session.run_sync(_get_project, dataset)
+    calls = _record_threads(mocker, 'duplicate', 'generate_visualization')
+
+    async with make_communicator(project.id) as communicator:
+        responses = await _send_and_receive(
+            communicator, BackendActions.DATASET_DUPLICATE, {"id": str(dataset.id)}, responses=3
+        )
+
+    assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
+    assert responses[-1]["payload"]["name"] == f"{dataset.name} (1)"
+    assert [name for name, _ in calls] == ['duplicate', 'generate_visualization']
+    assert all(thread != threading.get_ident() for _, thread in calls)
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_create_new_dataset_fails_in_worker(
+    a_session, a_empty_project, make_communicator, tribsutils, mock_get_spatial_manager, mock_get_uploads_dir, mocker,
+    test_files
+):
+    project = a_empty_project
+    action_id = str(uuid.uuid4())
+    dataset_files = (test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt', )
+    await mock_get_uploads_dir(project.id, action_id, dataset_files)
+    mocker.patch.object(Dataset, 'init', side_effect=ValueError('Could not read the dataset files.'))
+
+    async with make_communicator(project.id) as communicator:
+        payload = {"name": "Broken", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"}
+        responses = await _send_and_receive(
+            communicator, BackendActions.DATASET_CREATE, payload, responses=1, action_id=action_id
+        )
+
+    assert responses[0]["action"]["type"] == BackendActions.MESSAGE_ERROR
+    assert responses[0]["payload"]["message"] == 'Could not read the dataset files.'
+    assert await tribsutils.a_get_datasets(a_session, project) == []
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_create_generates_one_visualization_at_a_time(
+    a_session, a_empty_project, make_communicator, mock_get_spatial_manager, mock_get_uploads_dir, mocker, test_files
+):
+    project = a_empty_project
+    action_id = str(uuid.uuid4())
+    dataset_files = (test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt', )
+    await mock_get_uploads_dir(project.id, action_id, dataset_files)
+    lock_held = []
+    mocker.patch.object(
+        Dataset, 'generate_visualization', autospec=True,
+        side_effect=lambda *args, **kwargs: lock_held.append(dataset_backend_handler._VISUALIZATION_LOCK.locked())
+    )
+
+    async with make_communicator(project.id) as communicator:
+        payload = {"name": "Locked", "dataset_type": Dataset.DatasetTypes.RASTER_CONT_ASCII, "srid": "32613"}
+        responses = await _send_and_receive(
+            communicator, BackendActions.DATASET_CREATE, payload, responses=3, action_id=action_id
+        )
+
+    assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
+    assert lock_held == [True]
+    assert not dataset_backend_handler._VISUALIZATION_LOCK.locked()

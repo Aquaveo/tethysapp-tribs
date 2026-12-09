@@ -1,11 +1,12 @@
 import logging
 import os
 import re
+import threading
 import pandas as pd
 import aioshutil
 from pathlib import Path
 
-from tribs_adapter.resources import Dataset
+from tribs_adapter.resources import Dataset, Project
 from tribs_adapter.common.output_variables import describe as describe_variable, kind_for_dataset_type, \
     split_unit_suffix
 from tribs_adapter.resources.dataset import DatasetTypes
@@ -15,6 +16,10 @@ from ...uploads import validate_uuid
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
+
+# Visualizations draw their legends with matplotlib's pyplot, which acts on one "current figure" for the whole process
+# and is not thread-safe. Generate one at a time.
+_VISUALIZATION_LOCK = threading.Lock()
 
 
 class DatasetBackendHandler(RBH):
@@ -50,33 +55,40 @@ class DatasetBackendHandler(RBH):
         items = [Path(f) async for f in action_uploads_dir.glob('*')]
         log.debug(f'Found {len(items)} files in action uploads directory: "{action_uploads_dir}"')
 
-        def _new_dataset(session, app_user, name, description, project, dataset_type, srid, items, relative_to):
-            created_by = app_user.username if app_user else 'unknown'
-            organizations = app_user.organizations if app_user else []
+        def _new_dataset(
+            session, project_id, app_user_class, app_user_id, name, description, dataset_type, srid, items, relative_to
+        ):
+            # Runs in a worker thread: copying the uploaded files into the file collection can take a while
+            user = session.get(app_user_class, app_user_id) if app_user_id else None
             return Dataset.new(
                 session=session,
                 name=name,
                 description=description,
-                created_by=created_by,
-                project=project,
+                created_by=user.username if user else 'unknown',
+                project=session.get(Project, project_id),
                 dataset_type=dataset_type,
                 srid=srid,
                 items=items,
                 relative_to=relative_to,
-                organizations=organizations,
-            )
+                organizations=user.organizations if user else [],
+            ).id
 
-        new_dataset = await session.run_sync(
+        name = await self.make_unique(data.get('name'), Dataset, project)
+        # Don't hold this session's transaction open while the worker copies files
+        await session.commit()
+        new_dataset_id = await self.run_in_worker(
             _new_dataset,
-            app_user=app_user,
-            name=await self.make_unique(data.get('name'), Dataset, project),
+            project_id=project.id,
+            app_user_class=type(app_user),
+            app_user_id=app_user.id if app_user else None,
+            name=name,
             description=data.get('description'),
-            project=project,
             dataset_type=Dataset.DatasetTypes(data.get('dataset_type', 'UNKNOWN')),
             srid=data.get('srid'),
             items=items,
             relative_to=action_uploads_dir,
         )
+        new_dataset = await self.get_dataset(session, new_dataset_id)
 
         # Clean-up action uploads directory
         log.debug(f'Cleaning up action uploads directory: "{action_uploads_dir}"')
@@ -139,14 +151,20 @@ class DatasetBackendHandler(RBH):
         user = self.backend_consumer.scope.get('user')
         name = await self.make_unique(og_dataset.name, Dataset, project)
 
-        def _duplicate_dataset(_, og_dataset, user, name):
+        def _duplicate_dataset(session, dataset_id, created_by, name):
+            # Runs in a worker thread: duplicating copies all of the dataset's files
             return Dataset.duplicate(
-                dataset=og_dataset,
-                created_by=user.username if user else 'unknown',
+                dataset=session.get(Dataset, dataset_id),
+                created_by=created_by,
                 name=name,
-            )
+            ).id
 
-        dup_dataset = await session.run_sync(_duplicate_dataset, og_dataset, user, name)
+        # Don't hold this session's transaction open while the worker copies files
+        await session.commit()
+        dup_dataset_id = await self.run_in_worker(
+            _duplicate_dataset, og_dataset.id, user.username if user else 'unknown', name
+        )
+        dup_dataset = await self.get_dataset(session, dup_dataset_id)
 
         # Generate visualization
         await self._generate_visualization(session, action, dup_dataset)
@@ -365,7 +383,15 @@ class DatasetBackendHandler(RBH):
         )
         try:
             spatial_manager = await self.get_spatial_manager()
-            await session.run_sync(dataset.generate_visualization, spatial_manager)
+
+            def _generate(worker_session, dataset_id):
+                # Runs in a worker thread: GeoServer requests and raster or mesh processing can take minutes
+                with _VISUALIZATION_LOCK:
+                    worker_session.get(Dataset, dataset_id).generate_visualization(worker_session, spatial_manager)
+
+            await self.run_in_worker(_generate, dataset.id)
+            # Load what the worker saved (the viz attributes) before this session writes the dataset again
+            await session.refresh(dataset)
             await self.set_status(session, dataset, dataset.STATUS_COMPLETE)
             await self.send_processing_progress(
                 session=session,
@@ -392,7 +418,12 @@ class DatasetBackendHandler(RBH):
         # Clean up viz
         try:
             spatial_manager = await self.get_spatial_manager()
-            await session.run_sync(dataset.remove_visualization, spatial_manager)
+
+            def _remove(worker_session, dataset_id):
+                # Runs in a worker thread: GeoServer requests, slowest when GeoServer is what just failed
+                worker_session.get(Dataset, dataset_id).remove_visualization(worker_session, spatial_manager)
+
+            await self.run_in_worker(_remove, dataset.id)
         except Exception as e:
             log.exception(f'Failed to remove visualization for dataset with ID: "{dataset.id}". {e}')
 

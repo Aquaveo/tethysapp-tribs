@@ -1,3 +1,4 @@
+import threading
 from unittest import mock
 
 from aiopath import AsyncPath
@@ -410,3 +411,36 @@ async def test_send_error(rbh):
             "id": "4567"
         }}, {"id": "1234"}, {"foo": "bar"}
     )
+
+
+def _rename_project(session, project_id, name):
+    session.get(Project, project_id).name = name
+    return threading.get_ident()
+
+
+async def _project_name(a_session_maker, project_id):
+    async with a_session_maker() as session:
+        return (await session.get(Project, project_id)).name
+
+
+@pytest.mark.asyncio
+async def test_run_in_worker_commits_in_another_thread(rbh, a_complete_project, a_session_maker):
+    worker_thread = await rbh.run_in_worker(_rename_project, a_complete_project.id, name='Renamed in worker')
+
+    assert worker_thread != threading.get_ident()
+    assert await _project_name(a_session_maker, a_complete_project.id) == 'Renamed in worker'
+
+
+@pytest.mark.asyncio
+async def test_run_in_worker_rolls_back_when_fn_raises(rbh, a_complete_project, a_session_maker):
+    original_name = a_complete_project.name
+
+    def _rename_then_fail(session, project_id):
+        _rename_project(session, project_id, 'Should not be kept')
+        session.flush()
+        raise ValueError('failed in worker')
+
+    with pytest.raises(ValueError, match='failed in worker'):
+        await rbh.run_in_worker(_rename_then_fail, a_complete_project.id)
+
+    assert await _project_name(a_session_maker, a_complete_project.id) == original_name

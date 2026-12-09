@@ -406,3 +406,15 @@ async def test_send_acknowledge_sends_message_acknowledge():
         'received': {'action': 'DATASET_CREATE', 'payload': {'id': '1234'}},
         'details': {'foo': 'bar'},
     }
+
+
+@pytest.mark.asyncio
+async def test_backend_disconnect_disposes_sync_engine(a_empty_project, make_communicator, mock_backend_app_get_ps_db,
+                                                       mocker):
+    sync_engine = mock_backend_app_get_ps_db.get_persistent_store_database(None)
+    dispose = mocker.spy(sync_engine, 'dispose')
+
+    async with make_communicator(a_empty_project.id):
+        dispose.assert_not_called()
+
+    dispose.assert_called_once_with()

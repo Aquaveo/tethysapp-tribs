@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections import namedtuple
 
@@ -220,6 +221,26 @@ class ResourceBackendHandler:
         log.debug(f'Using project uploads directory: "{project_uploads_dir}"')
         await project_uploads_dir.mkdir(parents=True, exist_ok=True)
         return project_uploads_dir
+
+    async def run_in_worker(self, fn, *args, **kwargs):
+        """Run ``fn(session, *args, **kwargs)`` in a worker thread, with its own synchronous session.
+
+        For slow work (copying files, GeoServer requests, raster and mesh processing) that would otherwise hold up the
+        event loop and every other websocket on it. The session is committed if ``fn`` returns and rolled back if it
+        raises; either way it is closed. ORM objects can't move between sessions: pass ids in and return plain values.
+
+        Returns:
+            Whatever ``fn`` returns.
+        """
+        sync_sessionmaker = self.backend_consumer.sync_sessionmaker
+
+        def _run():
+            with sync_sessionmaker() as session:
+                result = fn(session, *args, **kwargs)
+                session.commit()
+                return result
+
+        return await asyncio.to_thread(_run)
 
     async def get_spatial_manager(self):
         gs_engine = await database_sync_to_async(app.get_spatial_dataset_service)(app.GEOSERVER_NAME, as_engine=True)
