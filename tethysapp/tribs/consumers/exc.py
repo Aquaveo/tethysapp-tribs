@@ -6,3 +6,11 @@ class LinkedDatasetError(Exception):
 
     def __str__(self):
         return repr(self.message)
+
+
+class ReportedError(Exception):
+    """An action failed after its handler told the browser what went wrong.
+
+    The action handler logs it, with the exception it was raised from, but sends no error message of its own: the
+    browser would show the same failure twice.
+    """

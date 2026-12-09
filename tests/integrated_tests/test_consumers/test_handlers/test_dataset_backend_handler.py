@@ -679,17 +679,12 @@ async def test_dataset_receive_create_generate_viz_error(
         assert progress2["message"] == 'Failed to generate visualization for "This is a new dataset".'
         assert progress2["details"] == 'Generate Visualization Test Exception'
 
-        # Error message
-        response3 = await communicator.receive_json_from()
-        assert response3["action"]["type"] == BackendActions.MESSAGE_ERROR
-        payload3 = response3["payload"]
-        expected_message = (
-            "An unexpected error occurred while handling action: "
-            f"{{'id': '{action_id}', 'type': 'DATASET_CREATE'}}"
-        )
-        assert payload3["message"] == expected_message
+        # No second error message: the browser has been told
+        assert await communicator.receive_nothing()
 
-    mock_log.exception.assert_called_once_with(expected_message)
+    mock_log.exception.assert_called_once_with(
+        f'DATASET_CREATE action "{action_id}" failed: Failed to generate visualization for "This is a new dataset".'
+    )
     post_datasets = await tribsutils.a_get_datasets(a_session, project)
     assert len(post_datasets) == num_dataset  # New dataset was deleted
     post_project_fcs = await a_session.run_sync(_get_project_file_collections, project)
