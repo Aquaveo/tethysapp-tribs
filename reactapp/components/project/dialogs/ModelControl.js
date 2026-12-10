@@ -54,7 +54,8 @@ export const ScenarioSridField = ({ datasets, readOnly }) => {
   }
 
   return (
-    <Form.Group as={Row} className="pt-3" controlId="scenario-srid">
+    // Above the sticky tabs (z-index 5), or they cover the dropdown's options.
+    <Form.Group as={Row} className="pt-3 position-relative" style={{ zIndex: 6 }} controlId="scenario-srid">
       <Form.Label column sm={3}>Spatial Reference System</Form.Label>
       <Col sm={6}>
         <Controller
