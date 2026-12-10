@@ -313,6 +313,15 @@ The surface is written with the visualization (`viz.surface`, a glTF file next t
 Averaged dataset visualized before that keeps the flat outline until it is regenerated with
 `--dataset-type TRIBS_OUT_MRF`.
 
+The tooltip of the cell under the pointer on the mesh and the spatial output drawn on it names the cell by its node
+ID, which the mesh files carry since December 2026 (a `_CELL_ID` value on each vertex). Layers visualized before that
+show the value without the ID until they are regenerated:
+
+```bash
+tribs regenerate-viz <primary_db> <gsurl> --dataset-type TRIBS_TIN --dataset-type TRIBS_OUT_TIME_DYNAMIC \
+    --dataset-type TRIBS_OUT_TIME_INTEGRATED --dry-run   # then without --dry-run
+```
+
 Each dataset is briefly without files while it is rebuilt (status `Processing`), so run it during low usage, per
 project with `--project-id` for large tables. Verify afterwards that every variable carries a label:
 
