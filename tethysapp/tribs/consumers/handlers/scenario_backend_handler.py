@@ -2,12 +2,24 @@ import logging
 
 from sqlalchemy.orm.session import make_transient
 
-from tribs_adapter.app_users import TribsOrganization
 from tribs_adapter.resources import Scenario, Dataset
 from ..backend_actions import BackendActions
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
+
+
+def _parse_srid(value):
+    """Return the given SRID as a positive int, or None if not given. It ends up in SQL, so allow nothing else."""
+    if value is None or value == '':
+        return None
+    try:
+        srid = int(value)
+    except (TypeError, ValueError):
+        srid = 0
+    if isinstance(value, bool) or srid <= 0 or str(srid) != str(value).strip():
+        raise ValueError(f'Invalid SRID: "{value}". It must be a positive integer, such as 26913.')
+    return srid
 
 
 class ScenarioBackendHandler(RBH):
@@ -34,6 +46,7 @@ class ScenarioBackendHandler(RBH):
         project = await self.get_project(session)
         user = self.backend_consumer.scope.get('user')
         created_by = user.username if user else 'unknown'
+        srid = _parse_srid(data.get('srid'))
 
         def _create_scenario(session, data, created_by, project):
             return Scenario.new(
@@ -42,7 +55,7 @@ class ScenarioBackendHandler(RBH):
                 description=data.get('description'),
                 created_by=created_by,
                 project=project,
-                srid=data.get('srid') or None,
+                srid=srid,
             )
 
         new_scenario = await session.run_sync(_create_scenario, data, created_by, project)
@@ -83,9 +96,9 @@ class ScenarioBackendHandler(RBH):
         def _duplicate_scenario(session, project, scenario, dup_name, user):
             lids = [ld.id for ld in scenario.linked_datasets]
             # The copy is this same object, so its loaded organizations would look unchanged and be inserted in no
-            # organization (hidden from every user). Expire them and re-add by id. Older scenarios were made with
-            # none; give their copies the project's.
-            oids = [o.id for o in (scenario.organizations or project.organizations)]
+            # organization (hidden from every user). Keep them, expire the list and assign it again. Older scenarios
+            # were made with none; give their copies the project's.
+            organizations = list(scenario.organizations or project.organizations)
             session.expire(scenario, ['organizations'])
             session.expunge(scenario)
             make_transient(scenario)
@@ -96,7 +109,7 @@ class ScenarioBackendHandler(RBH):
             for lid in lids:
                 dataset = session.query(Dataset).get(lid)
                 scenario.add_link(dataset)
-            scenario.organizations = [session.query(TribsOrganization).get(oid) for oid in oids]
+            scenario.organizations = organizations
             scenario.project = project
             session.add(scenario)
             session.commit()
