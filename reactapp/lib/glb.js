@@ -1,5 +1,5 @@
 // Reads the geometry of a binary glTF (.glb) mesh file: just what is needed to tell which cell of a mesh is under
-// the mouse and what value it has (see lib/meshCells.js). No Cesium in here.
+// the mouse, its ID and what value it has (see lib/meshCells.js). No Cesium in here.
 
 const GLB_MAGIC = 0x46546c67; // "glTF"
 const JSON_CHUNK = 0x4e4f534a; // "JSON"
@@ -80,9 +80,10 @@ function readAccessor(arrayBuffer, json, binOffset, index, wantedType) {
 
 /**
  * The triangles of the first mesh of a .glb file: `positions` (x, y, z per vertex, in the file's own frame),
- * `indices` (three vertices per triangle) and `texcoords` (u, v per vertex). With `valuesOnly` just the
- * `texcoords`, for a file whose triangles are already known. Throws when the file is not a .glb, is cut short, or
- * does not hold an indexed triangle mesh with texture coordinates.
+ * `indices` (three vertices per triangle), `texcoords` (u, v per vertex) and `cellIds` (the node ID of the cell of
+ * each vertex, from the `_CELL_ID` attribute the backend writes; null for a file written without it). With
+ * `valuesOnly` just the `texcoords`, for a file whose triangles are already known. Throws when the file is not a
+ * .glb, is cut short, or does not hold an indexed triangle mesh with texture coordinates.
  */
 export function parseGlb(arrayBuffer, { valuesOnly = false } = {}) {
   const { json, binOffset } = readChunks(arrayBuffer);
@@ -97,5 +98,8 @@ export function parseGlb(arrayBuffer, { valuesOnly = false } = {}) {
   const positions = readAccessor(arrayBuffer, json, binOffset, attributes.POSITION, "VEC3");
   const read = readAccessor(arrayBuffer, json, binOffset, primitive.indices, "SCALAR");
   const indices = read instanceof Uint32Array ? read : Uint32Array.from(read);
-  return { positions, indices, texcoords };
+  const cellIds = attributes._CELL_ID === undefined
+    ? null
+    : readAccessor(arrayBuffer, json, binOffset, attributes._CELL_ID, "SCALAR");
+  return { positions, indices, texcoords, cellIds };
 }

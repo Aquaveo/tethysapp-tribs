@@ -10,7 +10,7 @@ from tethysext.atcore.models.app_users import Resource, ResourceWorkflow, AppUse
 from tribs_adapter.resources import Project, Scenario, Dataset, Realization
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
 from ..backend_actions import BackendActions
-from ..exc import LinkedDatasetError
+from ..exc import LinkedDatasetError, ReportedError
 from tethysapp.tribs.app import Tribs as app
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,8 @@ class ResourceBackendHandler:
                         }
                     )
                     log.debug(msg)
+                except ReportedError as e:
+                    log.exception(f'{action.get("type")} action "{action.get("id")}" failed: {e}')
                 except ValidationError as e:
                     msg = f'Validation error occurred while handling {action.get("type")} action "{action.get("id")}".'
                     await self.send_error(msg, action, data, {'errors': e.errors()})

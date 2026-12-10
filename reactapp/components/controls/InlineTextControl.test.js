@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import InlineTextControl from "./InlineTextControl";
 
@@ -132,4 +132,41 @@ it("Does not call save callback when save button is pressed with invalid default
   const saveButton = screen.getByRole("button", { name: /^Save$/ });
   await user.click(saveButton);
   expect(mockCallback).not.toHaveBeenCalled();
+});
+
+it("Focuses the field and selects its text when it opens.", () => {
+  render(<InlineTextControl defaultValue="Foo" />);
+  const textInput = screen.getByRole("textbox");
+  expect(textInput).toHaveFocus();
+  expect([textInput.selectionStart, textInput.selectionEnd]).toEqual([0, 3]);
+});
+
+it("Keeps the typed text when its parent re-renders with new callbacks.", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<InlineTextControl onSave={() => {}} onCancel={() => {}} />);
+  await user.keyboard("Foo");
+  rerender(<InlineTextControl onSave={() => {}} onCancel={() => {}} />);
+  await user.keyboard("Bar");
+  expect(screen.getByRole("textbox")).toHaveValue("FooBar");
+});
+
+it("Saves once on enter after its parent re-renders with new callbacks.", async () => {
+  const user = userEvent.setup();
+  const save = jest.fn();
+  const { rerender } = render(<InlineTextControl onSave={(value) => save(value)} />);
+  rerender(<InlineTextControl onSave={(value) => save(value)} />);
+  rerender(<InlineTextControl onSave={(value) => save(value)} />);
+  await user.keyboard("Foo[Enter]");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith("Foo");
+});
+
+it("Does not save on the enter that confirms an input method composition.", () => {
+  const onSave = jest.fn();
+  render(<InlineTextControl onSave={onSave} />);
+  const textInput = screen.getByRole("textbox");
+  fireEvent.keyDown(textInput, { code: "Enter", key: "Enter", isComposing: true });
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.keyDown(textInput, { code: "Enter", key: "Enter" });
+  expect(onSave).toHaveBeenCalledTimes(1);
 });

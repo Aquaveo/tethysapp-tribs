@@ -46,9 +46,10 @@ export function shownLayers(datasets, shownIds, visibleCZMLObject, meshClockTime
 }
 
 /**
- * The cell the ray hits first among the layers: `{ dataset, variable, cell, value, distance }`, or null when it
- * hits none. `value` is null for a cell without one. A layer whose file cannot be read is passed over (the loader
- * reports it).
+ * The cell the ray hits first among the layers: `{ dataset, variable, cell, cellId, value, distance }`, or null
+ * when it hits none. `cell` is the cell's number in the mesh file and `cellId` the node ID of the cell (null for a
+ * file written without IDs); `value` is null for a cell without one. A layer whose file cannot be read is passed
+ * over (the loader reports it).
  */
 export async function probeLayers(ray, layers, mediaUrl) {
   let best = null;
@@ -62,11 +63,13 @@ export async function probeLayers(ray, layers, mediaUrl) {
     const local = rayInMeshFrame(ray, layer.worldToMesh);
     const hit = intersectRay(mesh.positions, mesh.indices, local.origin, local.direction);
     if (hit && (best === null || hit.distance < best.distance)) {
-      const cell = mesh.cells.cellOfVertex[mesh.indices[hit.triangle * 3]];
+      const vertex = mesh.indices[hit.triangle * 3];
+      const cell = mesh.cells.cellOfVertex[vertex];
       best = {
         dataset: layer.dataset,
         variable: layer.variable,
         cell,
+        cellId: mesh.cellIds ? mesh.cellIds[vertex] : null,
         value: cellValue(mesh.texcoords, mesh.cells.firstVertex[cell], layer.variable.min, layer.variable.max),
         url: layer.url,
         distance: hit.distance,
@@ -151,7 +154,13 @@ const CellProbe = ({ datasets }) => {
         .then((hit) => {
           if (disposed || resting === null) return; // the pointer left the map while this look was under way
           setHover(hit && !overFeature(position)
-            ? { x: position.x, y: position.y, label: variableLabel(hit.variable), text: valueText(hit.value, hit.variable) }
+            ? {
+              x: position.x,
+              y: position.y,
+              cellId: hit.cellId,
+              label: variableLabel(hit.variable),
+              text: valueText(hit.value, hit.variable),
+            }
             : null);
         })
         .catch((error) => console.error("Could not read the cell under the pointer", error))
@@ -189,7 +198,9 @@ const CellProbe = ({ datasets }) => {
       probe(position)
         .then((hit) => {
           if (disposed) return;
-          setPinnedCell?.(hit ? { datasetId: hit.dataset.id, cell: hit.cell, value: hit.value, url: hit.url } : null);
+          setPinnedCell?.(hit
+            ? { datasetId: hit.dataset.id, cell: hit.cell, cellId: hit.cellId, value: hit.value, url: hit.url }
+            : null);
         })
         .catch((error) => console.error("Could not read the clicked cell", error));
     }, ScreenSpaceEventType.LEFT_CLICK);
@@ -300,6 +311,7 @@ const CellProbe = ({ datasets }) => {
           data-testid="cell-probe-tooltip"
           style={{ ...boxStyle, left: hover.x + 14, top: hover.y + 14, pointerEvents: "none", whiteSpace: "nowrap" }}
         >
+          {Number.isFinite(hover.cellId) && <>Cell {hover.cellId} &middot; </>}
           {hover.label}: <strong>{hover.text}</strong>
         </div>
       )}
@@ -310,7 +322,9 @@ const CellProbe = ({ datasets }) => {
           style={{ ...boxStyle, left: "50%", top: 64, transform: "translateX(-50%)", borderLeft: `4px solid ${OUTLINE_COLOR}` }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <span>Selected cell &middot; {pinnedLayer.dataset.name}</span>
+            <span>
+              Selected cell{Number.isFinite(pinnedCell.cellId) ? ` ${pinnedCell.cellId}` : ""} &middot; {pinnedLayer.dataset.name}
+            </span>
             <button
               type="button"
               aria-label="Clear selected cell"

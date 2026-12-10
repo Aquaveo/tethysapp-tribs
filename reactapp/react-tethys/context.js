@@ -75,8 +75,6 @@ const GraphicsWindowVisualsContext = createContext({
   setColorRamp: () => {},
   colorScales: {},
   setColorScale: () => {},
-  columns: {},
-  setColumns: () => {},
 });
 
 const SidePanelContext = createContext({
@@ -305,7 +303,8 @@ const AppContextProvider = ({ children }) => {
   const [visibleCZMLObject, setVisibleCZMLObject] = useState({});
   const [selectedCZMLPoint, setSelectedCZMLPoint] = useState(null);
   // The cell of a glTF mesh layer pinned by a click on the map, with its value at the time shown:
-  // { datasetId, cell, value, url } (see components/graphics-window/CellProbe; url is the file the value is from)
+  // { datasetId, cell, cellId, value, url } (see components/graphics-window/CellProbe; url is the file the value is
+  // from, cellId the node ID of the cell or null)
   const [pinnedCell, setPinnedCell] = useState(null);
   const [startDates, setStartDates] = useState([]);
   // The glTF mesh variable that currently drives the Cesium clock (see lib/meshTimeSeries makeActiveTimeSeries),
@@ -318,9 +317,6 @@ const AppContextProvider = ({ children }) => {
   // Color scale picked for a variable of a dataset in this session ({datasetId: {variable name: setting}}, see
   // lib/colorScale). Like the ramp it applies immediately and is also saved (attributes.color_scales).
   const [colorScales, setColorScales] = useState({});
-  // 3D column setting made for a node output dataset in this session ({datasetId: {enabled, scale}}, see
-  // lib/columns). Like the ramp it applies immediately and is also saved on the dataset (attributes.columns_3d).
-  const [columns, setAllColumns] = useState({});
 
   const setFramedObject = (extent, key) => {
     setNewFramedObject((prevObjects) => ({...prevObjects, [key]: extent}))
@@ -379,10 +375,6 @@ const AppContextProvider = ({ children }) => {
     }));
   };
 
-  const setColumns = (datasetID, setting) => {
-    setAllColumns((prevColumns) => ({ ...prevColumns, [datasetID]: setting }));
-  };
-
   const VisualsContextValue = {
     framedObject,
     setFramedObject,
@@ -409,8 +401,6 @@ const AppContextProvider = ({ children }) => {
     setColorRamp,
     colorScales,
     setColorScale,
-    columns,
-    setColumns,
   };
 
   const [visibleSidePanel, setVisibleSidePanel] = useState([]);

@@ -20,16 +20,6 @@ jest.mock("resium", () => ({
     return <div data-testid="czml" data-url={props.data} data-show={String(props.show)} />;
   },
 }));
-// The columns of a node layer, as the layer asks for them (NodeColumns.test.js covers the columns themselves)
-let mockColumns = null;
-jest.mock("components/graphics-window/NodeColumns", () => ({
-  __esModule: true,
-  default: (props) => {
-    // eslint-disable-next-line no-undef
-    mockColumns = props;
-    return <div data-testid="columns" data-show={String(props.show)} />;
-  },
-}));
 // The values of the selected variable, as the hook returns them once loaded (null while loading). A plain
 // function, not jest.fn: the jest config resets mock implementations before every test.
 let mockValuesByUrl = {};
@@ -60,7 +50,7 @@ const bytes = (dataSource, node, dataset) => dataSource.features[`point_${node} 
 
 function layerTree(
   dataset,
-  { selected = "Nwt_mm", meshClockTime = null, colorRamps = {}, colorScales = {}, visible = true, columns = {} } = {}
+  { selected = "Nwt_mm", meshClockTime = null, colorRamps = {}, colorScales = {}, visible = true } = {}
 ) {
   const value = {
     visibleObjects: { [projectId]: visible ? [dataset.id] : [] },
@@ -68,7 +58,6 @@ function layerTree(
     meshClockTime,
     colorRamps,
     colorScales,
-    columns,
   };
   return (
     <ProjectContext.Provider value={{ projectId }}>
@@ -91,7 +80,6 @@ beforeEach(() => {
   process.env.TETHYS_MEDIA_URL = "/media/";
   Object.keys(mockSources).forEach((key) => delete mockSources[key]);
   mockModel = null;
-  mockColumns = null;
   const dataset = makeValueLayer();
   mockLoadingUrls = [];
   mockValuesByUrl = {
@@ -293,85 +281,6 @@ describe("basin output on the surface of the mesh", () => {
     const dataset = makeValueLayer();
     renderLoaded(dataset);
     expect(screen.queryByTestId("surface")).not.toBeInTheDocument();
-  });
-});
-
-describe("3D columns of node output", () => {
-  it("draws no columns until they are switched on", () => {
-    renderLoaded(makeValueLayer());
-    expect(screen.queryByTestId("columns")).not.toBeInTheDocument();
-  });
-
-  it("draws the columns of the row shown, on the layer's ramp, at the scale set", () => {
-    const dataset = makeValueLayer();
-    const { dataSource } = renderLoaded(dataset, {
-      columns: { [dataset.id]: { enabled: true, scale: 2 } },
-      colorRamps: { [dataset.id]: "viridis" },
-      meshClockTime: T0 + 2 * HOUR,
-    });
-    expect(screen.getByTestId("columns")).toHaveAttribute("data-show", "true");
-    expect(mockColumns).toEqual(expect.objectContaining({
-      dataSource,
-      values: makeLayerValues(dataset.id, "Nwt_mm"),
-      row: 1,
-      rampName: "viridis",
-      colorScale: expect.objectContaining({ type: "linear", min: 0, max: 100 }),
-      scale: 2,
-    }));
-  });
-
-  it("draws the columns saved on the dataset, hidden with the layer", () => {
-    const dataset = { ...makeValueLayer(), attributes: { columns_3d: { enabled: true, scale: 1 } } };
-    renderLoaded(dataset, { visible: false });
-    expect(screen.getByTestId("columns")).toHaveAttribute("data-show", "false");
-  });
-
-  it("gives the columns no values while those of the first variable load", () => {
-    const dataset = makeValueLayer();
-    mockLoadingUrls = ["/media/" + dataset.viz.variables[0].values];
-    mockValuesByUrl = {};
-    renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
-    expect(mockColumns.values).toBeNull();
-  });
-
-  it("keeps the columns of the variable before while those of a newly selected one load", () => {
-    const dataset = makeValueLayer();
-    const columns = { [dataset.id]: { enabled: true, scale: 1 } };
-    const { rerenderWith } = renderLoaded(dataset, { columns });
-    const srfUrl = "/media/" + dataset.viz.variables[1].values;
-    const srfValues = mockValuesByUrl[srfUrl];
-    delete mockValuesByUrl[srfUrl];
-    mockLoadingUrls = [srfUrl];
-    rerenderWith({ columns, selected: "Srf_mm" });
-    expect(mockColumns.values.variable).toBe("Nwt_mm");
-    expect(mockColumns.colorScale).toMatchObject({ min: 0, max: 100 }); // with the range its values belong to
-    mockLoadingUrls = [];
-    mockValuesByUrl[srfUrl] = srfValues;
-    rerenderWith({ columns, selected: "Srf_mm" });
-    expect(mockColumns.values.variable).toBe("Srf_mm");
-    expect(mockColumns.colorScale).toMatchObject({ min: 0, max: 1 }); // Srf_mm: one value, 0
-  });
-
-  it("drops the columns' values when those of the selected variable cannot be loaded", () => {
-    const dataset = makeValueLayer();
-    const columns = { [dataset.id]: { enabled: true, scale: 1 } };
-    const { rerenderWith } = renderLoaded(dataset, { columns });
-    delete mockValuesByUrl["/media/" + dataset.viz.variables[1].values];
-    rerenderWith({ columns, selected: "Srf_mm" });
-    expect(mockColumns.values).toBeNull();
-  });
-
-  it("draws the columns of outlet output too, and gives them the extent of the layer to size a lone outlet", () => {
-    const dataset = { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" };
-    renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
-    expect(screen.getByTestId("columns")).toHaveAttribute("data-show", "true");
-    expect(mockColumns.extent).toEqual(dataset.viz.extent);
-  });
-
-  it("draws no columns for basin output", () => {
-    const dataset = { ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" };
-    renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
-    expect(screen.queryByTestId("columns")).not.toBeInTheDocument();
   });
 });
 
