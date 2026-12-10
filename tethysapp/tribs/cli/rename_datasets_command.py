@@ -1,7 +1,7 @@
 """``tribs rename-datasets``: rename existing datasets that still have a given name.
 
 For bringing datasets made before a default name changed in line with the new one, such as the outlet hydrograph
-output the adapter now names "Streamflow at Outlet" instead of "Qout File". Only datasets named exactly ``--from``
+output the adapter now names "Streamflow" instead of "Qout File". Only datasets named exactly ``--from``
 are renamed, so one that someone has renamed since is left alone. A description written from the old name
 ("Qout File for Run 1.") gets the new name too.
 """
@@ -24,7 +24,7 @@ def add_rename_datasets_parser(subparsers):
         description='Rename the datasets named exactly --from to --to, along with a description that starts with '
         'the old name. At least one of --dataset-type or --dataset-id is required; --project-id narrows the '
         'selection further. Meant for datasets made before a default name changed, e.g. --dataset-type '
-        'TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow at Outlet".',
+        'TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow".',
     )
     parser.add_argument(
         'primary_db',

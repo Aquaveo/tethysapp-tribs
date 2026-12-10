@@ -397,12 +397,14 @@ per dataset at the end and make the command exit with status 1.
 ## Renaming Datasets
 
 `tribs rename-datasets` renames the datasets that still have a given name, for datasets made before a default name
-changed. Outlet hydrograph output (`.qout`) has been named "Streamflow at Outlet" since December 2026; it was
-"Qout File". Bring existing datasets in line, per environment after the code is deployed, with
+changed. Hydrograph output (`.qout`, the outlet and any interior nodes) has been named "Streamflow" since December
+2026; it was "Qout File", and briefly "Streamflow at Outlet". Bring existing datasets in line, per environment after
+the code is deployed, once for each old name:
 
 ```bash
-tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow at Outlet" --dry-run
-tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow at Outlet"
+tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow" --dry-run
+tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow"
+tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Streamflow at Outlet" --to "Streamflow"
 ```
 
 Only datasets named exactly `--from` are renamed, so one that someone has renamed since is left alone, and a
