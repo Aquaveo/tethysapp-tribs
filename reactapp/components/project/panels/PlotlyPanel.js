@@ -581,7 +581,9 @@ const PlotlyPanel = ({
     startDate: startDates?.[realizationIndex],
   });
   const layerShown = visibleCZMLObject?.[dataset.id];
-  const title = plotSheetTitle(layerShown ? seriesTitles(dataset, layerShown).label : null, selection);
+  const title = plotSheetTitle(
+    layerShown && layerShown !== DO_NOT_SET_LAYER ? seriesTitles(dataset, layerShown).label : null, selection
+  );
 
   return (
     <SlideSheet
