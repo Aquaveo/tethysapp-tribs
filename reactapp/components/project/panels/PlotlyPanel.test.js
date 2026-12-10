@@ -116,6 +116,7 @@ describe("plotSheetTitle", () => {
   it("keeps the Plot header for a basin series and an empty sheet", () => {
     expect(plotSheetTitle("Depth to Groundwater", "polygon_1 [ds-1]")).toBe("Depth to Groundwater Plot");
     expect(plotSheetTitle("Depth to Groundwater", null)).toBe("Depth to Groundwater Plot");
+    expect(plotSheetTitle("Depth to Groundwater", "polygon [ds-1]")).toBe("Depth to Groundwater Plot");
     expect(plotSheetTitle(null, "point_72 [ds-1]")).toBe("Empty Plot");
   });
 });
