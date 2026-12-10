@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import InlineTextControl from "./InlineTextControl";
 
@@ -159,4 +159,14 @@ it("Saves once on enter after its parent re-renders with new callbacks.", async 
   await user.keyboard("Foo[Enter]");
   expect(save).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledWith("Foo");
+});
+
+it("Does not save on the enter that confirms an input method composition.", () => {
+  const onSave = jest.fn();
+  render(<InlineTextControl onSave={onSave} />);
+  const textInput = screen.getByRole("textbox");
+  fireEvent.keyDown(textInput, { code: "Enter", key: "Enter", isComposing: true });
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.keyDown(textInput, { code: "Enter", key: "Enter" });
+  expect(onSave).toHaveBeenCalledTimes(1);
 });
