@@ -290,6 +290,21 @@ function dispatchTimeseries(plotData) {
 /** The id of the selected point ("72" for "point_72 [<dataset id>]"), as it is sent with a pixel series request. */
 const selectedPointId = (selection) => selection?.split(" [")[0].split(VARIABLE_SEPARATOR)[1];
 
+/**
+ * The sheet header: the series label and the point it is for ("Streamflow at Outlet", "Soil Moisture at node 1148",
+ * node IDs as tRIBS numbers them), or "<label> Plot" for a basin series, "Empty Plot" with no layer shown.
+ */
+export function plotSheetTitle(label, selection) {
+  if (!label) {
+    return "Empty Plot";
+  }
+  const pointId = selection?.startsWith("point") ? selectedPointId(selection) : undefined;
+  if (pointId === "Outlet") {
+    return `${label} at Outlet`;
+  }
+  return pointId ? `${label} at node ${pointId}` : `${label} Plot`;
+}
+
 const PlotlyPanel = ({
   placement = "bottom",
   layout,
@@ -565,7 +580,8 @@ const PlotlyPanel = ({
     hours: seriesHours,
     startDate: startDates?.[realizationIndex],
   });
-  const title = `${visibleCZMLObject?.[dataset.id] ? seriesTitles(dataset, visibleCZMLObject[dataset.id]).label : "Empty"} Plot`;
+  const layerShown = visibleCZMLObject?.[dataset.id];
+  const title = plotSheetTitle(layerShown ? seriesTitles(dataset, layerShown).label : null, selection);
 
   return (
     <SlideSheet
