@@ -11,7 +11,7 @@ import { SERIES_CACHE_MS, clearSeriesCache } from "lib/seriesCache";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import PlotlyPanel, {
   SPINNER_DELAY_MS, TIME_BAR_COLOR, TIMESERIES_TIMEOUT_MS, plotAreaLeft, plotColumns, plotTimeBar, plotTimeRange,
-  plotTimes, plotValueRange, reframedLayout, seriesTitles, showLegend,
+  plotSheetTitle, plotTimes, plotValueRange, reframedLayout, seriesTitles, showLegend,
 } from "./PlotlyPanel";
 
 // A plotted graph div as Plotly leaves it: the plot area starts 85px in (a long y-axis title, say)
@@ -103,6 +103,20 @@ describe("seriesTitles", () => {
       label: "Hsrf", units: null, title: "Hsrf", yAxis: "Hsrf",
     });
     expect(seriesTitles({ id: "x", viz: { type: "czml", url: [] } }, "Hsrf", { label: "Hsrf", units: "m³/s" }).yAxis).toBe("Hsrf (m³/s)");
+  });
+});
+
+describe("plotSheetTitle", () => {
+  it("names the selected point: the outlet or a tRIBS node", () => {
+    expect(plotSheetTitle("Streamflow", "point_Outlet [ds-1]")).toBe("Streamflow at Outlet");
+    expect(plotSheetTitle("Streamflow", "point_1148 [ds-1]")).toBe("Streamflow at node 1148");
+    expect(plotSheetTitle("Soil Moisture", "point_72 [ds-1]")).toBe("Soil Moisture at node 72");
+  });
+
+  it("keeps the Plot header for a basin series and an empty sheet", () => {
+    expect(plotSheetTitle("Depth to Groundwater", "polygon_1 [ds-1]")).toBe("Depth to Groundwater Plot");
+    expect(plotSheetTitle("Depth to Groundwater", null)).toBe("Depth to Groundwater Plot");
+    expect(plotSheetTitle(null, "point_72 [ds-1]")).toBe("Empty Plot");
   });
 });
 
@@ -549,7 +563,7 @@ describe("PlotlyPanel", () => {
         payload: { x: [0, 1], y: [0, 18.3] },
       }));
     });
-    expect(screen.getByText("Nwt Plot")).toBeInTheDocument();
+    expect(screen.getByText("Nwt at node 72")).toBeInTheDocument();
     const plot = screen.getByTestId("plot");
     expect(plot).toHaveAttribute("data-title", "undefined");
     expect(plot).toHaveAttribute("data-yaxis", "Nwt (mm)");
