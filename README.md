@@ -385,6 +385,21 @@ Deletion is permanent, so back up the resources table first
 (`pg_dump -t app_users_resources ...`) and run it per environment after the code is deployed. Failures are reported
 per dataset at the end and make the command exit with status 1.
 
+## Renaming Datasets
+
+`tribs rename-datasets` renames the datasets that still have a given name, for datasets made before a default name
+changed. Outlet hydrograph output (`.qout`) has been named "Streamflow at Outlet" since December 2026; it was
+"Qout File". Bring existing datasets in line, per environment after the code is deployed, with
+
+```bash
+tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow at Outlet" --dry-run
+tribs rename-datasets <primary_db> --dataset-type TRIBS_OUT_QOUT --from "Qout File" --to "Streamflow at Outlet"
+```
+
+Only datasets named exactly `--from` are renamed, so one that someone has renamed since is left alone, and a
+description that starts with the old name ("Qout File for Run 1.") gets the new one. At least one of `--dataset-type`
+or `--dataset-id` is required; `--project-id` narrows the selection. The datasets are renamed together or not at all.
+
 ## PDM Tips
 
 See below for more PDM tips like how to manage dependencies, install dependencies, and run scripts.
