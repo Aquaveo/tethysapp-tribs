@@ -3,6 +3,18 @@ import { render, screen, waitFor } from "@testing-library/react";
 
 import AddScenarioModal from "./AddScenarioModal";
 
+// Stand-in for the spatial reference search box, which queries the server.
+jest.mock("../forms/SpatialDropdown", () => {
+  // eslint-disable-next-line react/prop-types
+  const MockSpatialDropdown = ({ onSelect }) => (
+    <select aria-label="Spatial Reference" onChange={(e) => onSelect({ value: e.target.value })}>
+      <option value="">Select</option>
+      <option value="26913">NAD83 / UTM zone 13N (26913)</option>
+    </select>
+  );
+  return MockSpatialDropdown;
+});
+
 it("Creates a modal dialog", () => {
   render(<AddScenarioModal show />);
   const modal = screen.getByRole("dialog");
@@ -39,14 +51,27 @@ it("Calls submit and close callbacks when submit button pressed.", async () => {
   const submitButton = screen.getByRole("button", { name: /Add/ });
   await user.clear(nameInput);
   await user.type(nameInput, "Baz");
+  await user.selectOptions(screen.getByLabelText("Spatial Reference"), "26913");
   await user.click(submitButton);
   expect(submitCallback).toHaveBeenCalledWith({
     name: "Baz",
+    srid: "26913",
     file: "file",
     type: "stl",
     data: undefined,
   });
   expect(closeCallback).toHaveBeenCalled();
+});
+
+it("Does not submit without a spatial reference system.", async () => {
+  const user = userEvent.setup();
+  const submitCallback = jest.fn();
+  const closeCallback = jest.fn();
+  render(<AddScenarioModal onSubmit={submitCallback} onClose={closeCallback} show />);
+  await user.type(screen.getByLabelText(/Name/), "Baz");
+  await user.click(screen.getByRole("button", { name: /Add/ }));
+  expect(submitCallback).not.toHaveBeenCalled();
+  expect(closeCallback).not.toHaveBeenCalled();
 });
 
 it("Resets all fields when Cancel Button is clicked", async () => {

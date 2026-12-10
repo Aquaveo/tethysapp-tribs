@@ -42,6 +42,7 @@ class ScenarioBackendHandler(RBH):
                 description=data.get('description'),
                 created_by=created_by,
                 project=project,
+                srid=data.get('srid') or None,
             )
 
         new_scenario = await session.run_sync(_create_scenario, data, created_by, project)

@@ -632,9 +632,9 @@ const Project = ({ project, setProject }) => {
   };
 
   /*************** Scenario Backend Actions ***************/
-  const handleAddScenarioSubmit = ({name}) => {
+  const handleAddScenarioSubmit = ({name, srid}) => {
     // TODO Add tests for this.
-    backend.do(backend.actions.SCENARIO_CREATE, {name: name, description: ""})
+    backend.do(backend.actions.SCENARIO_CREATE, {name: name, description: "", srid: srid})
   };
 
   const handleDeleteScenario = (scenarioID) => {
