@@ -9,6 +9,19 @@ from .resource_backend_handler import ResourceBackendHandler as RBH
 log = logging.getLogger(__name__)
 
 
+def _parse_srid(value):
+    """Return the given SRID as a positive int, or None if not given. It ends up in SQL, so allow nothing else."""
+    if value is None or value == '':
+        return None
+    try:
+        srid = int(value)
+    except (TypeError, ValueError):
+        srid = 0
+    if isinstance(value, bool) or srid <= 0 or str(srid) != str(value).strip():
+        raise ValueError(f'Invalid SRID: "{value}". It must be a positive integer, such as 26913.')
+    return srid
+
+
 class ScenarioBackendHandler(RBH):
     SEND_DATA_ACTION: BackendActions = BackendActions.SCENARIO_DATA
     UPDATABLE_PROPS = ['name', 'description', 'attributes', 'public', 'status']
@@ -33,6 +46,7 @@ class ScenarioBackendHandler(RBH):
         project = await self.get_project(session)
         user = self.backend_consumer.scope.get('user')
         created_by = user.username if user else 'unknown'
+        srid = _parse_srid(data.get('srid'))
 
         def _create_scenario(session, data, created_by, project):
             return Scenario.new(
@@ -41,6 +55,7 @@ class ScenarioBackendHandler(RBH):
                 description=data.get('description'),
                 created_by=created_by,
                 project=project,
+                srid=srid,
             )
 
         new_scenario = await session.run_sync(_create_scenario, data, created_by, project)
@@ -80,6 +95,11 @@ class ScenarioBackendHandler(RBH):
 
         def _duplicate_scenario(session, project, scenario, dup_name, user):
             lids = [ld.id for ld in scenario.linked_datasets]
+            # The copy is this same object, so its loaded organizations would look unchanged and be inserted in no
+            # organization (hidden from every user). Keep them, expire the list and assign it again. Older scenarios
+            # were made with none; give their copies the project's.
+            organizations = list(scenario.organizations or project.organizations)
+            session.expire(scenario, ['organizations'])
             session.expunge(scenario)
             make_transient(scenario)
             scenario.id = None
@@ -89,6 +109,7 @@ class ScenarioBackendHandler(RBH):
             for lid in lids:
                 dataset = session.query(Dataset).get(lid)
                 scenario.add_link(dataset)
+            scenario.organizations = organizations
             scenario.project = project
             session.add(scenario)
             session.commit()
@@ -137,6 +158,15 @@ class ScenarioBackendHandler(RBH):
         scenario_id = data.get('id')
         scenario = await self.get_scenario(session, scenario_id)
         log.debug(f'Updating scenario with ID: "{scenario.id}" with "{data}"')
+
+        # The SRID ends up in SQL, so check it before anything is changed. An empty one keeps the current SRID.
+        attributes = data.get('attributes')
+        if isinstance(attributes, dict) and 'srid' in attributes:
+            srid = _parse_srid(attributes['srid'])
+            attributes = {k: v for k, v in attributes.items() if k != 'srid'}
+            if srid is not None:
+                attributes['srid'] = srid
+            data = {**data, 'attributes': attributes}
 
         def _update_scenario(session, scenario, data):
             for prop, val in data.items():

@@ -51,6 +51,19 @@ describe("SpatialDropdown", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   });
 
+  it("shows a saved SRID before any search", () => {
+    render(<SpatialDropdown select="26913" />);
+
+    expect(screen.getByText("EPSG:26913")).toBeInTheDocument();
+  });
+
+  it("can be disabled", () => {
+    render(<SpatialDropdown isDisabled />);
+
+    // A disabled react-select hides its input from the accessibility tree.
+    expect(screen.getByRole("combobox", { hidden: true })).toBeDisabled();
+  });
+
   it("displays 'NoOptionsMessage' when input length is less than 2", async () => {
     const user = userEvent.setup();
     render(<SpatialDropdown />);
