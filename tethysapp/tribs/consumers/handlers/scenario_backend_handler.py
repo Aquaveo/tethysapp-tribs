@@ -2,6 +2,7 @@ import logging
 
 from sqlalchemy.orm.session import make_transient
 
+from tribs_adapter.app_users import TribsOrganization
 from tribs_adapter.resources import Scenario, Dataset
 from ..backend_actions import BackendActions
 from .resource_backend_handler import ResourceBackendHandler as RBH
@@ -80,6 +81,11 @@ class ScenarioBackendHandler(RBH):
 
         def _duplicate_scenario(session, project, scenario, dup_name, user):
             lids = [ld.id for ld in scenario.linked_datasets]
+            # The copy is this same object, so its loaded organizations would look unchanged and be inserted in no
+            # organization (hidden from every user). Expire them and re-add by id. Older scenarios were made with
+            # none; give their copies the project's.
+            oids = [o.id for o in (scenario.organizations or project.organizations)]
+            session.expire(scenario, ['organizations'])
             session.expunge(scenario)
             make_transient(scenario)
             scenario.id = None
@@ -89,6 +95,7 @@ class ScenarioBackendHandler(RBH):
             for lid in lids:
                 dataset = session.query(Dataset).get(lid)
                 scenario.add_link(dataset)
+            scenario.organizations = [session.query(TribsOrganization).get(oid) for oid in oids]
             scenario.project = project
             session.add(scenario)
             session.commit()
