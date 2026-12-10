@@ -45,6 +45,10 @@ const InlineTextControl = ({ onSave, onCancel, ...props }) => {
   }, []);
 
   const handleKeyDown = (event) => {
+    // Enter that confirms an input method composition (e.g. Japanese) is not a save
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
     switch (event.code) {
       case "Enter":
       case "NumpadEnter":
