@@ -324,3 +324,15 @@ variables under "More variables". Deferred:
     instant, the maximum over the step or the mean over the step (rate variables defaulting to the maximum, with
     the legend saying which is shown); or the layer could be redrawn on every row, which matches the plot's time
     bar but lets storms flash by. No backend change is needed for either.
+
+## Streamflow at interior nodes
+
+Landed 2026-12 (FHMB III 1.1-3 Q, feedback from ASU): `OUTLETNODELIST` is chosen in Model Control and each interior
+node's `.qout` is a point of the "Streamflow" layer, with the point named in the plot header. Deferred:
+
+- **Pick the nodes in the app.** The node list is a file the user writes (count, then tRIBS node IDs) and uploads.
+  Picking stream nodes on the map, or from the reaches, and writing the list from the selection would spare them
+  looking IDs up in the Voronoi output.
+- **Interior points on a renumbered mesh.** A point is drawn at the input mesh's node with the ID tRIBS wrote, as
+  given. When tRIBS renumbers the mesh (every OPTMESHINPUT but 9), that is not the node the series is for; placing
+  points from the output mesh is the output-mesh work (OP #25043).
