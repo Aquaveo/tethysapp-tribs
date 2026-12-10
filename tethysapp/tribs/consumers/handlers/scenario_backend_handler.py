@@ -159,6 +159,15 @@ class ScenarioBackendHandler(RBH):
         scenario = await self.get_scenario(session, scenario_id)
         log.debug(f'Updating scenario with ID: "{scenario.id}" with "{data}"')
 
+        # The SRID ends up in SQL, so check it before anything is changed. An empty one keeps the current SRID.
+        attributes = data.get('attributes')
+        if isinstance(attributes, dict) and 'srid' in attributes:
+            srid = _parse_srid(attributes['srid'])
+            attributes = {k: v for k, v in attributes.items() if k != 'srid'}
+            if srid is not None:
+                attributes['srid'] = srid
+            data = {**data, 'attributes': attributes}
+
         def _update_scenario(session, scenario, data):
             for prop, val in data.items():
                 if prop not in self.UPDATABLE_PROPS:

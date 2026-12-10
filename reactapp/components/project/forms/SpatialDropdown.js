@@ -3,7 +3,7 @@ import PropTypes from "prop-types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AsyncSelect from 'react-select';
 
-function SpatialDropdown({ onSelect, select }) {
+function SpatialDropdown({ onSelect, select, isDisabled = false }) {
   const [isLoading, setIsLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [referenceOptions, setReferenceOptions] = useState([])
@@ -44,12 +44,17 @@ function SpatialDropdown({ onSelect, select }) {
   return (
     <AsyncSelect
       cacheOptions
-      value={referenceOptions.length > 0 ? referenceOptions.find(option => option.value === select) : null}
+      // Until a search returns the selected SRID, show its code so a saved value is still visible.
+      value={
+        referenceOptions.find(option => String(option.value) === String(select))
+          ?? (select ? { value: select, label: `EPSG:${select}` } : null)
+      }
       options={referenceOptions}
       placeholder="Select a Spatial Reference..."
       onInputChange={(value) => setQuery(value)}
       onChange={onSelect}
       isLoading={isLoading}
+      isDisabled={isDisabled}
       noOptionsMessage={
         ({inputValue}) => !inputValue
           ? "Please enter 2 or more characters"
@@ -61,7 +66,8 @@ function SpatialDropdown({ onSelect, select }) {
 
 SpatialDropdown.propTypes = {
   onSelect: PropTypes.func,
-  select: PropTypes.string
+  select: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  isDisabled: PropTypes.bool,
 };
 
 export default SpatialDropdown;

@@ -649,6 +649,12 @@ const Project = ({ project, setProject }) => {
 
   const handleUpdateScenarioInputFiles = (scenario) => {
     // TODO Add tests for this.
+    // The input file action ignores attributes, so a changed SRID is sent on its own.
+    const srid = scenario.attributes?.srid;
+    const savedSrid = scenarioData.find((s) => s.id === scenario.id)?.attributes?.srid;
+    if (srid && String(srid) !== String(savedSrid ?? "")) {
+      backend.do(backend.actions.SCENARIO_UPDATE, {id: scenario.id, attributes: {srid: srid}})
+    }
     backend.do(backend.actions.SCENARIO_UPDATE_INPUTFILE, scenario)
   };
 

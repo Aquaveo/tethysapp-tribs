@@ -231,6 +231,60 @@ async def test_scenario_receive_update(a_session, a_project_with_scenario, make_
         assert payload["input_file"] != data["attributes"]["input_file"]
 
 
+async def _send_scenario_update(communicator, data):
+    await communicator.send_json_to(
+        {
+            "action": {
+                "id": str(uuid.uuid4()),
+                "type": BackendActions.SCENARIO_UPDATE,
+            },
+            "payload": data,
+        }
+    )
+    return await communicator.receive_json_from()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("srid, expected", [("26913", 26913), (26913, 26913), (None, "unchanged"), ("", "unchanged")])
+async def test_scenario_receive_update_srid(
+    srid, expected, a_session, a_project_with_scenario, make_communicator, tribsutils
+):
+    project_id = a_project_with_scenario.id
+    scenario = (await tribsutils.a_get_scenarios(a_session, a_project_with_scenario))[0]
+    scenario_id = scenario.id
+    original_srid = await a_session.run_sync(_scenario_srid, scenario_id)
+    async with make_communicator(project_id) as communicator:
+        response = await _send_scenario_update(communicator, {"id": str(scenario_id), "attributes": {"srid": srid}})
+        assert response["action"]["type"] == BackendActions.SCENARIO_DATA
+    expected_srid = original_srid if expected == "unchanged" else expected
+    assert await a_session.run_sync(_scenario_srid, scenario_id) == expected_srid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("srid", ["26913; DROP TABLE spatial_ref_sys", "abc", "-1", "0", "269.13", True])
+async def test_scenario_receive_update_invalid_srid(
+    srid, a_session, a_project_with_scenario, make_communicator, tribsutils
+):
+    project_id = a_project_with_scenario.id
+    scenario = (await tribsutils.a_get_scenarios(a_session, a_project_with_scenario))[0]
+    scenario_id = scenario.id
+    original_srid = await a_session.run_sync(_scenario_srid, scenario_id)
+    async with make_communicator(project_id) as communicator:
+        response = await _send_scenario_update(
+            communicator, {
+                "id": str(scenario_id),
+                "name": "Renamed",
+                "attributes": {
+                    "srid": srid
+                }
+            }
+        )
+        assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
+        assert "Invalid SRID" in response["payload"]["message"]
+    assert await a_session.run_sync(_scenario_srid, scenario_id) == original_srid
+    assert await a_session.run_sync(lambda session: session.query(Scenario).get(scenario_id).name) == "Test Salas"
+
+
 @pytest.mark.asyncio  # scenario_with_input_file
 async def test_scenario_receive_link_dataset(
     a_session, a_project_with_scenario, make_communicator, test_files, tribsutils
