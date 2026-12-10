@@ -177,7 +177,11 @@ async def test_scenario_receive_create_invalid_srid(srid, a_session, a_empty_pro
                     "id": str(uuid.uuid4()),
                     "type": BackendActions.SCENARIO_CREATE,
                 },
-                "payload": {"name": "Bad SRID", "description": "", "srid": srid},
+                "payload": {
+                    "name": "Bad SRID",
+                    "description": "",
+                    "srid": srid
+                },
             }
         )
         response = await communicator.receive_json_from()
