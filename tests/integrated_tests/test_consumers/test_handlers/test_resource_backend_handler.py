@@ -12,8 +12,6 @@ from tethysapp.tribs.consumers.exc import UserError
 from tethysapp.tribs.consumers.handlers.resource_backend_handler import ResourceBackendHandler, \
     UNEXPECTED_ERROR_MESSAGE
 
-PROJECT_NOT_FOUND = 'This project was not found. It may have been deleted, or you may no longer have access to it.'
-
 
 def _not_found(kind):
     return f'This {kind} was not found. It may have been deleted: reload the page to see the current project.'
@@ -40,7 +38,11 @@ async def test_action_handler(rbh):
 async def test_action_handler_validation_error(rbh, mocker):
     mocker.patch('tethysapp.tribs.consumers.handlers.resource_backend_handler.log')
     rbh.send_error = mock.AsyncMock()
-    validation_error = ValidationError.from_exception_data("test validation error", line_errors=[])
+    validation_error = ValidationError.from_exception_data(
+        "test validation error", line_errors=[
+            {'type': 'missing', 'loc': ('input_file', 'run_parameters', 'TIMESTEP'), 'input': {}},
+        ]
+    )
     mock_method = mock.AsyncMock(side_effect=validation_error)
     mock_event = {}
     mock_action = {'id': '1234', 'type': BackendActions.DATASET_DATA}
@@ -49,7 +51,7 @@ async def test_action_handler_validation_error(rbh, mocker):
     await wrapped(rbh, mock_event, mock_action, mock_data)
     mock_method.assert_called_once_with(rbh, mock_event, mock_action, mock_data, mock.ANY)
     rbh.send_error.assert_called_once_with(
-        'Some of the values are not valid, so nothing was changed.',
+        'Some of the values are not valid (TIMESTEP), so nothing was changed.',
         mock_action, mock_data, {'errors': validation_error.errors()}
     )
 
@@ -206,9 +208,9 @@ async def test_get_project_dne(rbh, a_session):
     # Override the project id in the URL
     rbh.backend_consumer.project_id = dne_project_id
     rbh.backend_consumer.scope["url_route"]["kwargs"]["resource_id"] = dne_project_id
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_project(a_session)
-    assert str(exc.value) == PROJECT_NOT_FOUND
+    assert str(exc.value) == _not_found('project')
 
 
 @pytest.mark.asyncio
@@ -229,7 +231,7 @@ async def test_get_scenario(rbh, a_complete_project, a_session):
 @pytest.mark.asyncio
 async def test_get_scenario_dne(rbh, a_session):
     dne_scenario_id = '00000000-0000-0000-0000-000000000000'
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_scenario(a_session, dne_scenario_id)
     assert str(exc.value) == _not_found('scenario')
 
@@ -241,7 +243,7 @@ async def test_get_scenario_other_project_denied(rbh, b_complete_project, a_sess
         return b_complete_project.scenarios[0].id
 
     other_scenario_id = await a_session.run_sync(_data)
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_scenario(a_session, other_scenario_id)
     assert str(exc.value) == _not_found('scenario')
 
@@ -265,7 +267,7 @@ async def test_get_realization(rbh, a_complete_project, a_session):
 @pytest.mark.asyncio
 async def test_get_realization_dne(rbh, a_session):
     dne_realization_id = '00000000-0000-0000-0000-000000000000'
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_realization(a_session, dne_realization_id)
     assert str(exc.value) == _not_found('realization')
 
@@ -277,7 +279,7 @@ async def test_get_realization_other_project_denied(rbh, b_complete_project, a_s
         return b_complete_project.scenarios[0].realizations[0].id
 
     other_realization_id = await a_session.run_sync(_data)
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_realization(a_session, other_realization_id)
     assert str(exc.value) == _not_found('realization')
 
@@ -300,7 +302,7 @@ async def test_get_dataset(rbh, a_complete_project, a_session):
 @pytest.mark.asyncio
 async def test_get_dataset_dne(rbh, a_session):
     dne_dataset_id = '00000000-0000-0000-0000-000000000000'
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_dataset(a_session, dne_dataset_id)
     assert str(exc.value) == _not_found('dataset')
 
@@ -312,7 +314,7 @@ async def test_get_dataset_other_project_denied(rbh, b_complete_project, a_sessi
         return b_complete_project.datasets[0].id
 
     other_dataset_id = await a_session.run_sync(_data)
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_dataset(a_session, other_dataset_id)
     assert str(exc.value) == _not_found('dataset')
 
@@ -335,7 +337,7 @@ async def test_get_workflow(rbh, a_complete_project, a_session):
 @pytest.mark.asyncio
 async def test_get_workflow_dne(rbh, a_session):
     dne_workflow_id = '00000000-0000-0000-0000-000000000000'
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_workflow(a_session, dne_workflow_id)
     assert str(exc.value) == _not_found('workflow')
 
@@ -347,7 +349,7 @@ async def test_get_workflow_other_project_denied(rbh, b_complete_project, a_sess
         return b_complete_project.workflows[0].id
 
     other_workflow_id = await a_session.run_sync(_data)
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await rbh.get_workflow(a_session, other_workflow_id)
     assert str(exc.value) == _not_found('workflow')
 

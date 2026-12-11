@@ -21,11 +21,14 @@ log = logging.getLogger(__name__)
 
 def visualization_hint(dataset_type):
     """What the user can check when the files of a dataset of ``dataset_type`` could not be visualized."""
-    name = DatasetTypes(dataset_type).name
+    try:
+        name = DatasetTypes(dataset_type).name
+    except ValueError:  # it runs while a failure is cleaned up, so it must not fail itself
+        name = ''
     if 'GEOTIFF' in name:
         return 'Check that each file is a GeoTIFF and that the spatial reference is right.'
     if 'ASCII' in name:
-        return 'Check that each file is an ASCII grid (.asc) and that the spatial reference is right.'
+        return 'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'
     if name == 'FEATURES_SHAPEFILE':
         return 'Check that the zip holds the shapefile\'s .shp, .shx, .dbf and .prj files.'
     if name == 'FEATURES_GEOJSON':
@@ -48,6 +51,15 @@ def _plot_values(series):
     return plot_values
 
 
+def _read_layer_file(read, path, **kwargs):
+    """``read(path, **kwargs)``, with the reason a file can't be read (the adapter's plain one, naming only the file)
+    for the user: retrying won't help, so the general message would not do."""
+    try:
+        return read(path, **kwargs)
+    except ValueError as e:
+        raise UserError(f'This layer\'s file could not be read: {e}') from e
+
+
 def _read_point_series(collection_path, dataset_type, dataset_id, point_id, variable):
     """The times and the values of ``variable`` at a point of a node dynamic (pixel) or outlet (qout) dataset.
 
@@ -67,7 +79,7 @@ def _read_point_series(collection_path, dataset_type, dataset_id, point_id, vari
         log.debug(f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset_id}".')
         raise UserError(f'There is no time series for node {point_id} in this layer.')
 
-    df = read_node_file(selected_point_file)
+    df = _read_layer_file(read_node_file, selected_point_file)
     if variable not in df.columns:
         log.debug(f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
                   f'ID: "{dataset_id}".')
@@ -90,7 +102,7 @@ def _read_basin_series(collection_path, dataset_type, dataset_id, variable, run_
         raise UserError('This layer has no basin averaged output file.')
 
     # The series as the map layer shows it: without the rows tRIBS writes after the end of the run
-    df, units = read_basin_series(selected_out_file, run_hours=run_hours)
+    df, units = _read_layer_file(read_basin_series, selected_out_file, run_hours=run_hours)
     if variable not in df.columns:
         log.debug(f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
                   f'ID: "{dataset_id}".')
@@ -413,9 +425,10 @@ class DatasetBackendHandler(RBH):
                 message=f'Finished generating visualization for "{dataset.name}".',
             )
         except Exception as e:
-            # Remove dataset and file collection if viz creation fails. The user gets what to check; the error, a
-            # technical one (and with server paths), is logged with the ReportedError raised from it.
-            message = f'Couldn\'t add "{dataset.name}": its files could not be read.'
+            # Remove dataset and file collection if viz creation fails. The user gets what to check (bad files are
+            # the usual cause, but GeoServer can fail too); the error, a technical one with server paths, is logged
+            # with the ReportedError raised from it.
+            message = f'Couldn\'t add "{dataset.name}": its map layer could not be made.'
             await self.set_status(session, dataset, dataset.STATUS_ERROR)
             await self.send_processing_progress(
                 session=session,

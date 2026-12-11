@@ -16,6 +16,7 @@ from .handlers import (
     DatasetBackendHandler, FileBackendHandler, ProjectBackendHandler, RealizationBackendHandler, ScenarioBackendHandler,
     WorkflowBackendHandler
 )
+from .handlers.resource_backend_handler import UNEXPECTED_ERROR_MESSAGE
 from tethysapp.tribs.app import Tribs as app
 
 from django.contrib.auth import get_user_model
@@ -190,7 +191,8 @@ class BackendConsumer(AsyncConsumer):
                 if not message_action or not message_type or not message_data:
                     msg = f"Malformed message received: {event.get('text', 'no text in message')}"
                     log.error(msg)
-                    await self.send_error(msg, message_action, message_data)
+                    # A client bug: the raw frame is for the log, not the user
+                    await self.send_error(UNEXPECTED_ERROR_MESSAGE, message_action, message_data)
                     return
 
                 # Look up the handler for the message type and call the appropriate method
@@ -208,7 +210,7 @@ class BackendConsumer(AsyncConsumer):
                 if not handler_found:
                     msg = f'Unhandled message type received: "{message_type}"'
                     log.warning(msg)
-                    await self.send_error(msg, message_action, message_data)
+                    await self.send_error(UNEXPECTED_ERROR_MESSAGE, message_action, message_data)
 
         except Exception:
             event_summary = (event if "bytes" not in event else f"BYTES: {len(event['bytes'])}")

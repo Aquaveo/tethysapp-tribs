@@ -57,8 +57,10 @@ class ResourceBackendHandler:
                 except ReportedError as e:
                     log.exception(f'{action.get("type")} action "{action.get("id")}" failed: {e}')
                 except ValidationError as e:
+                    # Name the fields: the toast shows the message only
+                    fields = ', '.join(dict.fromkeys(str(error['loc'][-1]) for error in e.errors() if error['loc']))
                     await self.send_error(
-                        'Some of the values are not valid, so nothing was changed.', action, data,
+                        f'Some of the values are not valid ({fields}), so nothing was changed.', action, data,
                         {'errors': e.errors()}
                     )
                     log.debug(f'Validation error occurred while handling {action.get("type")} action '
@@ -150,9 +152,7 @@ class ResourceBackendHandler:
         project = await session.run_sync(_query, project_id=project_id)
         if not project:
             log.debug(f'Could not find Project with ID "{project_id}"')
-            raise UserError(
-                'This project was not found. It may have been deleted, or you may no longer have access to it.'
-            )
+            raise UserError(_NOT_FOUND.format(kind='project'))
         return project
 
     async def get_scenario(self, session, scenario_id) -> Scenario:
