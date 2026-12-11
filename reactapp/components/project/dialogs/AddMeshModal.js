@@ -1,15 +1,22 @@
 import Form from "react-bootstrap/Form";
 import PropTypes from "prop-types";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import FormModal from "components/dialogs/FormModal";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, DATASET_TYPE_TO_NORMALIZED_STRING } from "constants/projectConstants";
 import SpatialDropdown from "../forms/SpatialDropdown";
 import removeZipExtension from "lib/removeZipExt";
 
-const AddMeshModal = ({ onSubmit, onClose, show = false }) => {
+const AddMeshModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   const [meshName, setMeshName] = useState("");
   const [meshType, setMeshType] = useState("");
+
+  // A Model Control + button asks for the type its field takes
+  useEffect(() => {
+    if (show) {
+      setMeshType(defaultType ?? "");
+    }
+  }, [show, defaultType]);
   const [spatial, setSpatial] = useState("");
 
   const nameInputRef = useRef();
@@ -143,6 +150,7 @@ const AddMeshModal = ({ onSubmit, onClose, show = false }) => {
 };
 
 AddMeshModal.propTypes = {
+  defaultType: PropTypes.string,
   onSubmit: PropTypes.func,
   onClose: PropTypes.func,
   show: PropTypes.bool,
