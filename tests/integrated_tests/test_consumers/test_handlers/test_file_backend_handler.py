@@ -6,6 +6,8 @@ from aiopath import AsyncPath
 import pytest
 
 from tethysapp.tribs.consumers.backend_actions import BackendActions
+from tethysapp.tribs.consumers.exc import UserError
+from tethysapp.tribs.consumers.handlers.resource_backend_handler import UNEXPECTED_ERROR_MESSAGE
 
 
 def _upload_data(**overrides):
@@ -54,10 +56,10 @@ async def test_extract_zip_files_traversal_blocked(fbh, tmp_path):
     target_dir.mkdir()
     zip_path = _make_zip(target_dir / 'evil.zip', {'../../evil.txt': 'pwned'})
 
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await fbh.extract_zip_files(uploaded_files=[AsyncPath(zip_path)], target_dir=AsyncPath(target_dir))
 
-    assert 'Path Traversal' in str(exc.value)
+    assert str(exc.value) == 'The zip file can\'t be used: "../../evil.txt" would be unpacked outside its folder.'
     # The traversal target must not have been created anywhere outside the target dir
     assert not (tmp_path / 'evil.txt').exists()
 
@@ -70,10 +72,10 @@ async def test_extract_zip_files_absolute_member_blocked(fbh, tmp_path):
     abs_target = tmp_path / 'abs_evil.txt'
     zip_path = _make_zip(target_dir / 'abs.zip', {str(abs_target): 'pwned'})
 
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(UserError) as exc:
         await fbh.extract_zip_files(uploaded_files=[AsyncPath(zip_path)], target_dir=AsyncPath(target_dir))
 
-    assert 'Path Traversal' in str(exc.value)
+    assert str(exc.value) == f'The zip file can\'t be used: "{abs_target}" would be unpacked outside its folder.'
     assert not abs_target.exists()
 
 
@@ -112,40 +114,46 @@ async def test_extract_zip_files_non_zip_left_in_place(fbh, tmp_path):
     assert plain.read_text() == 'just a file'
 
 
+def _assert_rejected(fbh, caplog, reason):
+    """The upload was refused: the browser gets the general message (these requests come from a broken or tampered
+    client, not from something the user can fix) and the log gets the reason."""
+    fbh.send_error.assert_called_once()
+    assert fbh.send_error.call_args.args[0] == UNEXPECTED_ERROR_MESSAGE
+    logged = [str(record.exc_info[1]) for record in caplog.records if record.exc_info]
+    assert any(reason in text for text in logged), logged
+
+
 @pytest.mark.asyncio
-async def test_upload_rejects_traversal_action_id(fbh):
+async def test_upload_rejects_traversal_action_id(fbh, caplog):
     """A forActionId that is not a UUID is rejected before any path is built."""
     fbh.send_error = mock.AsyncMock()
     data = _upload_data(forActionId='../../../../tmp/evil')
 
     await fbh.receive_upload_file(event={}, action={'id': '1', 'type': BackendActions.UPLOAD_FILE}, data=data)
 
-    fbh.send_error.assert_called_once()
-    assert 'Invalid forActionId' in fbh.send_error.call_args.args[0]
+    _assert_rejected(fbh, caplog, 'Invalid forActionId')
 
 
 @pytest.mark.asyncio
-async def test_upload_rejects_traversal_filename(fbh):
+async def test_upload_rejects_traversal_filename(fbh, caplog):
     """A currFileName containing path structure is rejected."""
     fbh.send_error = mock.AsyncMock()
     data = _upload_data(currFileName='../../../../tmp/evil.txt')
 
     await fbh.receive_upload_file(event={}, action={'id': '1', 'type': BackendActions.UPLOAD_FILE}, data=data)
 
-    fbh.send_error.assert_called_once()
-    assert 'Unsafe currFileName' in fbh.send_error.call_args.args[0]
+    _assert_rejected(fbh, caplog, 'Unsafe currFileName')
 
 
 @pytest.mark.asyncio
-async def test_upload_rejects_traversal_in_filenames_list(fbh):
+async def test_upload_rejects_traversal_in_filenames_list(fbh, caplog):
     """A fileNames entry containing path structure is rejected."""
     fbh.send_error = mock.AsyncMock()
     data = _upload_data(fileNames=['hello.txt', '../../escape.txt'])
 
     await fbh.receive_upload_file(event={}, action={'id': '1', 'type': BackendActions.UPLOAD_FILE}, data=data)
 
-    fbh.send_error.assert_called_once()
-    assert 'Unsafe fileNames entry' in fbh.send_error.call_args.args[0]
+    _assert_rejected(fbh, caplog, 'Unsafe fileNames entry')
 
 
 @pytest.mark.asyncio
@@ -197,7 +205,7 @@ async def test_upload_accepts_valid_upload(fbh, tmp_path, mocker):
         }, 'exceeds numChunks'),
     ]
 )
-async def test_upload_rejects_invalid_chunk_index(fbh, tmp_path, mocker, overrides, message):
+async def test_upload_rejects_invalid_chunk_index(fbh, tmp_path, mocker, caplog, overrides, message):
     """currChunk/numChunks must be positive ints with currChunk <= numChunks; nothing is written otherwise."""
     uploads_root = AsyncPath(tmp_path / 'uploads' / 'proj')
     mocker.patch.object(fbh, 'get_uploads_dir', new=mock.AsyncMock(return_value=uploads_root))
@@ -206,6 +214,5 @@ async def test_upload_rejects_invalid_chunk_index(fbh, tmp_path, mocker, overrid
 
     await fbh.receive_upload_file(event={}, action={'id': '1', 'type': BackendActions.UPLOAD_FILE}, data=data)
 
-    fbh.send_error.assert_called_once()
-    assert message in fbh.send_error.call_args.args[0]
+    _assert_rejected(fbh, caplog, message)
     assert not (tmp_path / 'uploads').exists()

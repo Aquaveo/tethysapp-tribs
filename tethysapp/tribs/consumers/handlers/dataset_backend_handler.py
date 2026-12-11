@@ -13,10 +13,29 @@ from tribs_adapter.common.output_variables import describe as describe_variable,
     split_unit_suffix
 from tribs_adapter.resources.dataset import DatasetTypes
 from ..backend_actions import BackendActions
-from ..exc import LinkedDatasetError, ReportedError
+from ..exc import LinkedDatasetError, ReportedError, UserError
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
+
+
+def visualization_hint(dataset_type):
+    """What the user can check when the files of a dataset of ``dataset_type`` could not be visualized."""
+    name = DatasetTypes(dataset_type).name
+    if 'GEOTIFF' in name:
+        return 'Check that each file is a GeoTIFF and that the spatial reference is right.'
+    if 'ASCII' in name:
+        return 'Check that each file is an ASCII grid (.asc) and that the spatial reference is right.'
+    if name == 'FEATURES_SHAPEFILE':
+        return 'Check that the zip holds the shapefile\'s .shp, .shx, .dbf and .prj files.'
+    if name == 'FEATURES_GEOJSON':
+        return 'Check that the file is valid GeoJSON.'
+    if name == 'TRIBS_TIN':
+        return 'Check that the mesh files (nodes, edges, triangles, elevations and Voronoi cells) are complete and ' \
+            'belong to the same mesh.'
+    if name.startswith('TRIBS_OUT_'):
+        return 'Check that the output files are complete and were written by this model\'s run.'
+    return 'Check that the files are complete and match the dataset type chosen.'
 
 
 def _plot_values(series):
@@ -45,14 +64,14 @@ def _read_point_series(collection_path, dataset_type, dataset_id, point_id, vari
         files_by_point = qout_files_by_point(point_files)
     selected_point_file = files_by_point.get(str(point_id))
     if not selected_point_file:
-        raise ValueError(f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset_id}".')
+        log.debug(f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset_id}".')
+        raise UserError(f'There is no time series for node {point_id} in this layer.')
 
     df = read_node_file(selected_point_file)
     if variable not in df.columns:
-        raise ValueError(
-            f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
-            f'ID: "{dataset_id}".'
-        )
+        log.debug(f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
+                  f'ID: "{dataset_id}".')
+        raise UserError(f'This layer has no "{variable}" series.')
     return df[NODE_TIME_COLUMN], df[variable]
 
 
@@ -67,15 +86,15 @@ def _read_basin_series(collection_path, dataset_type, dataset_id, variable, run_
     selected_out_file = out_files[0] if out_files else None
 
     if not selected_out_file:
-        raise ValueError(f'Output file not found in dataset with ID: "{dataset_id}".')
+        log.debug(f'Output file not found in dataset with ID: "{dataset_id}".')
+        raise UserError('This layer has no basin averaged output file.')
 
     # The series as the map layer shows it: without the rows tRIBS writes after the end of the run
     df, units = read_basin_series(selected_out_file, run_hours=run_hours)
     if variable not in df.columns:
-        raise ValueError(
-            f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
-            f'ID: "{dataset_id}".'
-        )
+        log.debug(f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
+                  f'ID: "{dataset_id}".')
+        raise UserError(f'This layer has no "{variable}" series.')
     return df[BASIN_TIME_COLUMN], df[variable], units.get(variable)
 
 
@@ -251,7 +270,7 @@ class DatasetBackendHandler(RBH):
         dataset = await self.get_dataset(session, dataset_id)
 
         if dataset.dataset_type not in [Dataset.DatasetTypes.TRIBS_OUT_PIXEL, Dataset.DatasetTypes.TRIBS_OUT_QOUT]:
-            raise ValueError(f'Dataset with ID: "{dataset_id}" is not a TRIBS_OUT_PIXEL dataset.')
+            raise UserError('Only node output and streamflow layers have time series at a point.')
 
         collection_path = await session.run_sync(_collection_path, dataset)
         time, variable_data = await asyncio.to_thread(
@@ -281,10 +300,7 @@ class DatasetBackendHandler(RBH):
         dataset = await self.get_dataset(session, dataset_id)
 
         if dataset.dataset_type not in [DatasetTypes.TRIBS_OUT_MRF, DatasetTypes.TRIBS_OUT_RFT]:
-            raise ValueError(
-                f'Dataset with ID: "{dataset_id}-{dataset.dataset_type}" '
-                'is not a TRIBS_OUT_MRF or TRIBS_OUT_RFT dataset.'
-            )
+            raise UserError('Only basin averaged layers have basin averaged time series.')
 
         collection_path = await session.run_sync(_collection_path, dataset)
         run_hours = await session.run_sync(_run_hours, dataset)
@@ -397,8 +413,9 @@ class DatasetBackendHandler(RBH):
                 message=f'Finished generating visualization for "{dataset.name}".',
             )
         except Exception as e:
-            # Remove dataset and file collection if viz creation fails
-            message = f'Failed to generate visualization for "{dataset.name}".'
+            # Remove dataset and file collection if viz creation fails. The user gets what to check; the error, a
+            # technical one (and with server paths), is logged with the ReportedError raised from it.
+            message = f'Couldn\'t add "{dataset.name}": its files could not be read.'
             await self.set_status(session, dataset, dataset.STATUS_ERROR)
             await self.send_processing_progress(
                 session=session,
@@ -406,7 +423,7 @@ class DatasetBackendHandler(RBH):
                 dataset=dataset,
                 status=dataset.STATUS_ERROR,
                 message=message,
-                details=str(e),
+                details=visualization_hint(dataset.dataset_type),
             )
             await self._delete_dataset(session, dataset)
             raise ReportedError(message) from e

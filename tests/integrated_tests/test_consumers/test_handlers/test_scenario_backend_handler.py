@@ -415,10 +415,7 @@ async def test_scenario_receive_update_inputfile_validation_error(
         r_payload = response["payload"]
         assert r_payload["received"]["action"]["type"] == BackendActions.SCENARIO_UPDATE_INPUTFILE
         assert r_payload["received"]["action"]["id"] == action_id
-        assert r_payload[
-            "message"
-        ] == f'Validation error occurred while handling {BackendActions.SCENARIO_UPDATE_INPUTFILE} ' \
-             f'action "{action_id}".'
+        assert r_payload["message"] == 'Some of the values are not valid, so nothing was changed.'
         assert r_payload["received"]["payload"] == payload
         print(r_payload['details'])
         errs = r_payload["details"]["errors"]
