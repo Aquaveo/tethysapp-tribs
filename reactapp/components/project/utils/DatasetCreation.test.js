@@ -1,5 +1,5 @@
 import { serialized_project } from "config/tests/mocks/projectContext";
-import { filterDatasets, shownLinkedDatasets } from "./DatasetCreation";
+import { filterDatasets, shownLinkedDatasets, uploadTypeForField } from "./DatasetCreation";
 import * as ProjectConstants from "constants/projectConstants";
 
 describe("filterDatasets", () => {
@@ -200,5 +200,19 @@ describe("createNewMesh", () => {
         expect(dataset).toHaveProperty("name")
       })
     });
+  });
+});
+
+describe("uploadTypeForField", () => {
+  const field = (key) => `input_file.files_and_pathnames.some_group.${key}.resource_id`;
+
+  it.each([
+    ["a field of one type, in a list", field("NODEOUTPUTLIST"), "TRIBS_NODE_LIST"],
+    ["a field of one type, on its own", field("SOILTABLENAME"), "TRIBS_TABLE_SOIL"],
+    ["a field of several types", field("SOILMAPNAME"), undefined],
+    ["a field with no type rule", field("NOT_A_KEY"), undefined],
+    ["no field (an Add from the project tree)", null, undefined],
+  ])("%s", (_case, location, expected) => {
+    expect(uploadTypeForField(location)).toBe(expected);
   });
 });
