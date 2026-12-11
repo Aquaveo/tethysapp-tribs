@@ -211,8 +211,18 @@ describe("uploadTypeForField", () => {
     ["a field of one type, on its own", field("SOILTABLENAME"), "TRIBS_TABLE_SOIL"],
     ["a field of several types", field("SOILMAPNAME"), undefined],
     ["a field with no type rule", field("NOT_A_KEY"), undefined],
+    ["a field of one type that no Add dialog lists", field("RESTARTFILE"), undefined],
     ["no field (an Add from the project tree)", null, undefined],
   ])("%s", (_case, location, expected) => {
     expect(uploadTypeForField(location)).toBe(expected);
   });
+});
+
+it("Preselects only types an Add dialog lists", () => {
+  const preselected = Object.keys(ProjectConstants.RESTRICTED_DATASET_TYPES)
+    .map((key) => uploadTypeForField(`input_file.group.${key}.resource_id`))
+    .filter((type) => type !== undefined);
+
+  expect(preselected).toContain("TRIBS_NODE_LIST");
+  expect(preselected.filter((type) => !(type in ProjectConstants.DATASET_TYPE_MAPS))).toEqual([]);
 });

@@ -11,11 +11,13 @@ const AddMeshModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   const [meshName, setMeshName] = useState("");
   const [meshType, setMeshType] = useState("");
 
-  // A Model Control + button asks for the type its field takes
+  // A Model Control + button asks for the type its field takes: set it when the dialog opens, not while it is open
+  const wasShown = useRef(false);
   useEffect(() => {
-    if (show) {
+    if (show && !wasShown.current) {
       setMeshType(defaultType ?? "");
     }
+    wasShown.current = show;
   }, [show, defaultType]);
   const [spatial, setSpatial] = useState("");
 

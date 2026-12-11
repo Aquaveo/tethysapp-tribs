@@ -11,11 +11,13 @@ const AddGenericDatasetModal = ({ onSubmit, onClose, show = false, defaultType }
   const [datasetName, setDatasetName] = useState("");
   const [datasetType, setDatasetType] = useState("");
 
-  // A Model Control + button asks for the type its field takes
+  // A Model Control + button asks for the type its field takes: set it when the dialog opens, not while it is open
+  const wasShown = useRef(false);
   useEffect(() => {
-    if (show) {
+    if (show && !wasShown.current) {
       setDatasetType(defaultType ?? "");
     }
+    wasShown.current = show;
   }, [show, defaultType]);
   const [spatial, setSpatial] = useState("");
 

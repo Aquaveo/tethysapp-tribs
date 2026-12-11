@@ -154,11 +154,13 @@ export function loadMesh(datasets) {
 
 /**
  * The dataset type to upload for the Model Control field at `location` (its form name, as
- * "input_file.<group>.<subgroup>.<KEY>.resource_id"), when the field takes exactly one type; otherwise undefined.
+ * "input_file.<group>.<subgroup>.<KEY>.resource_id"), when the field takes exactly one type and the Add dialogs list it;
+ * otherwise undefined.
  * `location` is null when the upload was not started from a field.
  */
 export function uploadTypeForField(location) {
   const key = location?.split(".").at(-2);
   const types = [ProjectConstants.RESTRICTED_DATASET_TYPES[key] ?? []].flat();
-  return types.length === 1 ? types[0] : undefined;
+  // A type no Add dialog lists (e.g. TRIBS_RESTART_FILES) can't be preselected
+  return types.length === 1 && types[0] in ProjectConstants.DATASET_TYPE_MAPS ? types[0] : undefined;
 }
