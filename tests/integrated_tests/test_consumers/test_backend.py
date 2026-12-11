@@ -178,7 +178,8 @@ async def test_receive_project_data_dne(make_communicator):
         r_payload = response["payload"]
         assert r_payload["received"]["action"]["type"] == BackendActions.PROJECT_DATA
         assert r_payload["received"]["action"]["id"] == action_id
-        assert r_payload["message"] == f'Could not find Project with ID "{project_id}"'
+        assert r_payload["message"] == \
+            'This project was not found. It may have been deleted, or you may no longer have access to it.'
         assert r_payload["received"]["payload"] == payload
         assert r_payload["details"] is None
 
