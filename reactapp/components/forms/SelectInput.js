@@ -13,27 +13,34 @@ const SelectInput = ({ label, size = "sm", tooltip = "", options, ...props }) =>
   const inputId = props.id || props.name
 
   const { field, fieldState } = useController({ name: props.name });
-  const { value: fieldValue, onChange: setFieldValue } = field;
+  const { onChange: setFieldValue } = field;
 
   const {
     dataObject,
+    setDataObject,
     projectObjectLocation,
     setProjectObjectLocation
   } = useContext(ProjectObjectContext);
 
   useEffect(() => {
-    // This is only used with the FileSelect component
-    if (props.name === projectObjectLocation && dataObject) {
-      const currentDataObject = Object.values(dataObject).find(
-        data => data.objectLocation === projectObjectLocation
-      ) || null;
-
-      if (currentDataObject && fieldValue !== currentDataObject.id) {
-        setFieldValue(currentDataObject.id);
-        setProjectObjectLocation(null);
-      }
+    // This is only used with the FileSelect component: select the dataset uploaded with its + button.
+    if (props.name !== projectObjectLocation || !dataObject) {
+      return;
     }
-  }, [dataObject, projectObjectLocation, props.name, setFieldValue, setProjectObjectLocation, fieldValue]);
+    // Until the server has made the dataset it has no id, and one whose visualization failed never gets one.
+    const [actionId, arrived] = Object.entries(dataObject).find(
+      ([, data]) => data.objectLocation === projectObjectLocation && data.id
+    ) ?? [];
+    if (arrived) {
+      setFieldValue(arrived.id);
+      setProjectObjectLocation(null);
+      // Used: a later upload to this field must not find it again
+      setDataObject((prev) => {
+        const { [actionId]: _used, ...rest } = prev;
+        return rest;
+      });
+    }
+  }, [dataObject, setDataObject, projectObjectLocation, props.name, setFieldValue, setProjectObjectLocation]);
 
   const handleChange = (selectedOption) => {
     setFieldValue(selectedOption.value);

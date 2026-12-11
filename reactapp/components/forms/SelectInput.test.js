@@ -1,5 +1,9 @@
+import { useState } from "react";
+import PropTypes from "prop-types";
 import { screen, act } from "@testing-library/react";
+import { useWatch } from "react-hook-form";
 import { renderWithForm } from "config/tests/renderWithForm";
+import { ProjectObjectContext } from "react-tethys/context";
 
 import SelectInput from "./SelectInput";
 import { select } from "react-select-event";
@@ -117,6 +121,78 @@ it("Displays error message when invalid", async () => {
 
   const error = await screen.findByText(/foo is a required field/i);
   expect(error).toBeVisible();
+});
+
+describe("selecting a dataset uploaded with the + button", () => {
+  // Holds the real ProjectObjectContext state, and shows the form value and the pending location to the test.
+  let context;
+  const Harness = ({ children }) => {
+    const [projectObjectLocation, setProjectObjectLocation] = useState("foo");
+    const [dataObject, setDataObject] = useState();
+    context = { setDataObject, setProjectObjectLocation };
+    return (
+      <ProjectObjectContext.Provider
+        value={{ projectObjectLocation, setProjectObjectLocation, dataObject, setDataObject }}
+      >
+        {children}
+        <span data-testid="location">{String(projectObjectLocation)}</span>
+      </ProjectObjectContext.Provider>
+    );
+  };
+  Harness.propTypes = { children: PropTypes.node };
+  const FormValue = () => <span data-testid="value">{String(useWatch({ name: "foo" }))}</span>;
+
+  const renderPendingUpload = () => {
+    renderWithForm(
+      <Harness>
+        <SelectInput name="foo" label="Foo" options={mockedOptions} />
+        <FormValue />
+      </Harness>,
+      { initialValues: { foo: "1" } }
+    );
+    // Clicking Add records where the new dataset goes, before the server has made it
+    act(() => context.setDataObject({ "action-1": { objectLocation: "foo" } }));
+  };
+
+  it("Keeps the value and waits while the upload is processed", () => {
+    renderPendingUpload();
+
+    expect(screen.getByTestId("value")).toHaveTextContent("1");
+    expect(screen.getByTestId("location")).toHaveTextContent("foo");
+  });
+
+  it("Selects the new dataset when it arrives", () => {
+    renderPendingUpload();
+
+    act(() => context.setDataObject((prev) => (
+      { ...prev, "action-1": { ...prev["action-1"], id: "2" } }
+    )));
+
+    expect(screen.getByTestId("value")).toHaveTextContent("2");
+    expect(screen.getByText("Two")).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("null");
+  });
+
+  it("Selects a second upload, after one that failed and one that was selected", () => {
+    renderPendingUpload();
+    act(() => context.setDataObject((prev) => (
+      { ...prev, "action-1": { ...prev["action-1"], id: "2" } }
+    )));
+    // Then two more uploads to the same field: the first fails (never gets an id), the second arrives
+    act(() => context.setProjectObjectLocation("foo"));
+    act(() => context.setDataObject((prev) => ({ ...prev, "action-2": { objectLocation: "foo" } })));
+    act(() => context.setDataObject((prev) => ({ ...prev, "action-3": { objectLocation: "foo" } })));
+
+    expect(screen.getByTestId("value")).toHaveTextContent("2");
+    expect(screen.getByTestId("location")).toHaveTextContent("foo");
+
+    act(() => context.setDataObject((prev) => (
+      { ...prev, "action-3": { ...prev["action-3"], id: "1" } }
+    )));
+
+    expect(screen.getByTestId("value")).toHaveTextContent("1");
+    expect(screen.getByTestId("location")).toHaveTextContent("null");
+  });
 });
 
 it("Raises an error if id or name props not given", () => {
