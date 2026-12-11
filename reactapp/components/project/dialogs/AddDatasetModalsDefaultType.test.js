@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import AddGenericDatasetModal from "./AddGenericDatasetModal";
 import AddGISModal from "./AddGISModal";
@@ -30,8 +30,10 @@ describe.each(MODALS)("%s", (_name, Modal, typeLabel, type) => {
   });
 
   it("Keeps the type picked while open when the default changes", () => {
-    const { rerender } = render(<Modal show defaultType={type} />);
-    rerender(<Modal show />);
+    const { rerender } = render(<Modal show />);
+    fireEvent.change(screen.getByLabelText(typeLabel), { target: { value: type } });
+    rerender(<Modal show defaultType={undefined} />);
+    rerender(<Modal show defaultType="CSV_FILE" />);
 
     expect(screen.getByLabelText(typeLabel)).toHaveValue(type);
   });
