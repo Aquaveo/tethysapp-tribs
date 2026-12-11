@@ -51,7 +51,9 @@ import Polygons from 'assets/Polygons.svg';
 import Scalar_Dataset from 'assets/Scalar_Dataset_Active.svg';
 
 // Constants/Misc imports
-import { filterDatasets, shownLinkedDatasets, sortDatasetsByKey } from "../../components/project/utils/DatasetCreation";
+import {
+  filterDatasets, shownLinkedDatasets, sortDatasetsByKey, uploadTypeForField
+} from "../../components/project/utils/DatasetCreation";
 import * as ProjectConstants from "constants/projectConstants";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import { FRAME_OBJECT, HOME, USA_EXTENT } from "constants/GraphicsWindowConstants";
@@ -709,6 +711,9 @@ const Project = ({ project, setProject }) => {
 
   /*************** Dataset Backend Actions ***************/
 
+  // The type a Model Control + button uploads, preselected in its Add dialog
+  const uploadType = uploadTypeForField(projectObjectLocation);
+
   const handleAddDatasetSubmit = ({
     name,
     files,
@@ -1113,26 +1118,31 @@ const Project = ({ project, setProject }) => {
         show={showAddMesh}
         onClose={closeAddMesh}
         onSubmit={handleAddDatasetSubmit}
+        defaultType={uploadType}
       />
       <AddGISModal
         show={showAddGIS}
         onClose={closeAddGIS}
         onSubmit={handleAddDatasetSubmit}
+        defaultType={uploadType}
       />
       <AddRasterModal
         show={showAddRaster}
         onClose={closeAddRaster}
         onSubmit={handleAddDatasetSubmit}
+        defaultType={uploadType}
       />
       <AddTabularModal
         show={showAddTabular}
         onClose={closeAddTabular}
         onSubmit={handleAddDatasetSubmit}
+        defaultType={uploadType}
       />
       <AddGenericDatasetModal
         show={showAddGenericDataset}
         onClose={closeAddGenericDataset}
         onSubmit={handleAddDatasetSubmit}
+        defaultType={uploadType}
       />
       <AddScenarioModal
         show={showAddScenario}

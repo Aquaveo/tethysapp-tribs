@@ -9,7 +9,7 @@ from tribs_adapter.resources import Dataset
 
 MISSING_ID = '00000000-0000-0000-0000-000000000000'
 OLD = 'Qout File'
-NEW = 'Streamflow at Outlet'
+NEW = 'Streamflow'
 
 
 @pytest.fixture

@@ -263,6 +263,30 @@ describe("TabContent Function", () => {
     expect(screen.getByText("Nested Object")).toBeInTheDocument();
   });
 
+  it("Shows the node output lists and hides the runtime and RIBS output settings", () => {
+    const noFile = { resource_id: "", file_collection_id: "", file_collection_paths: [], path: "" };
+    const outputData = {
+      NODEOUTPUTLIST: noFile,
+      OUTLETNODELIST: noFile,
+      HYDRONODELIST: noFile,
+      OPTINTERHYDRO: 0,
+      RIBSHYDOUTPUT: 0,
+    };
+
+    renderWithForm(
+      <div>
+        {TabContent(outputData, outputData, "output_data", datasets, groupByIdAndType(datasets))}
+      </div>,
+      { initialValues: outputData }
+    );
+
+    expect(screen.getByText("NODEOUTPUTLIST")).toBeInTheDocument();
+    expect(screen.getByText("OUTLETNODELIST")).toBeInTheDocument();
+    expect(screen.queryByText("HYDRONODELIST")).not.toBeInTheDocument();
+    expect(screen.queryByText("OPTINTERHYDRO")).not.toBeInTheDocument();
+    expect(screen.queryByText("RIBSHYDOUTPUT")).not.toBeInTheDocument();
+  });
+
   it("Handles empty keysWithObjects and returns null", () => {
     const keysWithObjects = {
       empty_object: null
