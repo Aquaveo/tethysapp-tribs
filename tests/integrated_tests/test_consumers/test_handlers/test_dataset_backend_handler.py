@@ -5,7 +5,9 @@ import pytest
 
 from tribs_adapter.resources import Dataset, Scenario, Realization
 from tethysapp.tribs.consumers.backend_actions import BackendActions
-from tethysapp.tribs.consumers.handlers.dataset_backend_handler import visualization_hint
+from tethysapp.tribs.consumers.exc import UserError
+from tethysapp.tribs.consumers.handlers.dataset_backend_handler import _read_basin_series, _read_point_series, \
+    visualization_hint
 
 
 def _get_project_file_collections(session, project):
@@ -676,16 +678,16 @@ async def test_dataset_receive_create_generate_viz_error(
         progress2 = payload2["progress"]
         assert progress2["forActionId"] == action_id
         assert progress2["status"] == "Error"
-        assert progress2["message"] == 'Couldn\'t add "This is a new dataset": its files could not be read.'
+        assert progress2["message"] == 'Couldn\'t add "This is a new dataset": its map layer could not be made.'
         assert progress2["details"] == \
-            'Check that each file is an ASCII grid (.asc) and that the spatial reference is right.'
+            'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'
 
         # No second error message: the browser has been told
         assert await communicator.receive_nothing()
 
     mock_log.exception.assert_called_once_with(
         f'DATASET_CREATE action "{action_id}" failed: '
-        'Couldn\'t add "This is a new dataset": its files could not be read.'
+        'Couldn\'t add "This is a new dataset": its map layer could not be made.'
     )
     post_datasets = await tribsutils.a_get_datasets(a_session, project)
     assert len(post_datasets) == num_dataset  # New dataset was deleted
@@ -1196,7 +1198,7 @@ async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realiza
 
 @pytest.mark.parametrize('dataset_type, hint', [
     (Dataset.DatasetTypes.RASTER_CONT_ASCII,
-     'Check that each file is an ASCII grid (.asc) and that the spatial reference is right.'),
+     'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'),
     (Dataset.DatasetTypes.RASTER_DISC_GEOTIFF_TIMESERIES,
      'Check that each file is a GeoTIFF and that the spatial reference is right.'),
     (Dataset.DatasetTypes.FEATURES_SHAPEFILE,
@@ -1208,6 +1210,8 @@ async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realiza
     (Dataset.DatasetTypes.TRIBS_OUT_TIME_DYNAMIC,
      'Check that the output files are complete and were written by this model\'s run.'),
     (Dataset.DatasetTypes.TRIBS_NODE_LIST, 'Check that the files are complete and match the dataset type chosen.'),
+    (None, 'Check that the files are complete and match the dataset type chosen.'),
+    ('NOT_A_TYPE', 'Check that the files are complete and match the dataset type chosen.'),
 ])
 def test_visualization_hint(dataset_type, hint):
     assert visualization_hint(dataset_type) == hint
@@ -1229,3 +1233,28 @@ async def test_dataset_receive_basin_timeseries_of_another_layer(
         response = await communicator.receive_json_from()
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
         assert response["payload"]["message"] == 'Only basin averaged layers have basin averaged time series.'
+
+
+def test_read_point_series_unreadable_file(tmp_path, mocker):
+    """The adapter's reason a file can't be read is plain and names only the file: the user gets it."""
+    (tmp_path / 'basin_Outlet.qout').write_text('')
+    mocker.patch(
+        'tethysapp.tribs.consumers.handlers.dataset_backend_handler.read_node_file',
+        side_effect=ValueError('Line 12 of basin_Outlet.qout holds a value that is not a number.')
+    )
+    with pytest.raises(UserError) as exc:
+        _read_point_series(str(tmp_path), Dataset.DatasetTypes.TRIBS_OUT_QOUT, 'ds', 'Outlet', 'Qstrm_m3s')
+    assert str(exc.value) == \
+        "This layer's file could not be read: Line 12 of basin_Outlet.qout holds a value that is not a number."
+
+
+def test_read_basin_series_unreadable_file(tmp_path, mocker):
+    (tmp_path / 'basin0600_00.mrf').write_text('')
+    mocker.patch(
+        'tethysapp.tribs.consumers.handlers.dataset_backend_handler.read_basin_series',
+        side_effect=ValueError('basin0600_00.mrf has no rows within its run of 600 hours.')
+    )
+    with pytest.raises(UserError) as exc:
+        _read_basin_series(str(tmp_path), Dataset.DatasetTypes.TRIBS_OUT_MRF, 'ds', 'MAP_mm', run_hours=600)
+    assert str(exc.value) == \
+        "This layer's file could not be read: basin0600_00.mrf has no rows within its run of 600 hours."

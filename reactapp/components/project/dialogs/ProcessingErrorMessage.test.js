@@ -2,8 +2,8 @@ import { render, screen } from "@testing-library/react";
 
 import ProcessingErrorMessage from "./ProcessingErrorMessage";
 
-const message = 'Couldn\'t add "Rain": its files could not be read.';
-const hint = "Check that each file is an ASCII grid (.asc) and that the spatial reference is right.";
+const message = 'Couldn\'t add "Rain": its map layer could not be made.';
+const hint = "Check that each file is an ESRI ASCII grid and that the spatial reference is right.";
 
 it("Shows the hint under the message.", () => {
   render(<ProcessingErrorMessage message={message} details={hint} />);

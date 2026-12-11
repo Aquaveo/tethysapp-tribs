@@ -92,7 +92,7 @@ async def test_extract_zip_files_traversal_extracts_nothing(fbh, tmp_path):
         },
     )
 
-    with pytest.raises(ValueError):
+    with pytest.raises(UserError):
         await fbh.extract_zip_files(uploaded_files=[AsyncPath(zip_path)], target_dir=AsyncPath(target_dir))
 
     # Nothing extracted: the safe member listed before the malicious one is not written either
@@ -216,3 +216,22 @@ async def test_upload_rejects_invalid_chunk_index(fbh, tmp_path, mocker, caplog,
 
     _assert_rejected(fbh, caplog, message)
     assert not (tmp_path / 'uploads').exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_of_zip_with_path_outside_its_folder(fbh, tmp_path, mocker):
+    """The user is told why their zip was refused."""
+    uploads_root = AsyncPath(tmp_path / 'uploads' / 'proj')
+    mocker.patch.object(fbh, 'get_uploads_dir', new=mock.AsyncMock(return_value=uploads_root))
+    fbh.send_error = mock.AsyncMock()
+    zip_bytes = _make_zip(tmp_path / 'evil.zip', {'../../evil.txt': 'pwned'}).read_bytes()
+    data = _upload_data(
+        currFileName='evil.zip', fileNames=['evil.zip'], chunk=base64.b64encode(zip_bytes).decode()
+    )
+
+    await fbh.receive_upload_file(event={}, action={'id': '1', 'type': BackendActions.UPLOAD_FILE}, data=data)
+
+    fbh.send_error.assert_called_once()
+    assert fbh.send_error.call_args.args[0] == \
+        'The zip file can\'t be used: "../../evil.txt" would be unpacked outside its folder.'
+    assert not (tmp_path / 'uploads' / 'evil.txt').exists()

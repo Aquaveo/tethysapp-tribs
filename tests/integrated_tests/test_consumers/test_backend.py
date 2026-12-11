@@ -8,6 +8,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from tethysapp.tribs.consumers.backend import BackendConsumer, _get_user_from_jwt
 from tethysapp.tribs.consumers.backend_actions import BackendActions
+from tethysapp.tribs.consumers.handlers.resource_backend_handler import UNEXPECTED_ERROR_MESSAGE
 
 
 @pytest.mark.asyncio
@@ -82,10 +83,7 @@ async def test_action_type_missing(a_complete_project, make_communicator):
         response = await communicator.receive_json_from()
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
         r_payload = response["payload"]
-        assert r_payload[
-            "message"
-        ] == 'Malformed message received: ' \
-             f'{{"action": {{"id": "{action_id}", "type": null}}, "payload": {{"foo": "bar"}}}}'
+        assert r_payload["message"] == UNEXPECTED_ERROR_MESSAGE
         assert r_payload["received"]["action"]["id"] == action_id
         assert r_payload["received"]["action"]["type"] is None
         assert r_payload["received"]["payload"] == payload
@@ -107,10 +105,7 @@ async def test_action_payload_missing(a_complete_project, make_communicator):
         response = await communicator.receive_json_from()
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
         r_payload = response["payload"]
-        assert r_payload[
-            "message"
-        ] == 'Malformed message received: ' \
-             f'{{"action": {{"id": "{action_id}", "type": "PROJECT_DATA"}}, "payload": null}}'
+        assert r_payload["message"] == UNEXPECTED_ERROR_MESSAGE
         assert r_payload["received"]["action"]["id"] == action_id
         assert r_payload["received"]["action"]["type"] == BackendActions.PROJECT_DATA
         assert r_payload["received"]["payload"] is None
@@ -131,7 +126,7 @@ async def test_action_dne(a_complete_project, make_communicator):
         response = await communicator.receive_json_from()
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
         r_payload = response["payload"]
-        assert r_payload["message"] == 'Unhandled message type received: "I_DONT_EXIST"'
+        assert r_payload["message"] == UNEXPECTED_ERROR_MESSAGE
         assert r_payload["received"]["action"]["id"] == action_id
         assert r_payload["received"]["action"]["type"] == "I_DONT_EXIST"
         assert r_payload["received"]["payload"] == payload
@@ -179,7 +174,7 @@ async def test_receive_project_data_dne(make_communicator):
         assert r_payload["received"]["action"]["type"] == BackendActions.PROJECT_DATA
         assert r_payload["received"]["action"]["id"] == action_id
         assert r_payload["message"] == \
-            'This project was not found. It may have been deleted, or you may no longer have access to it.'
+            'This project was not found. It may have been deleted: reload the page to see the current project.'
         assert r_payload["received"]["payload"] == payload
         assert r_payload["details"] is None
 
