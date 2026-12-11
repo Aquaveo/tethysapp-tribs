@@ -9,6 +9,7 @@ from aiopath import AsyncPath
 from asgiref.sync import sync_to_async
 
 from ..backend_actions import BackendActions
+from ..exc import UserError
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
@@ -132,7 +133,9 @@ class FileBackendHandler(RBH):
                     for member in zf.namelist():
                         member_path = os.path.abspath(os.path.join(target_path, member))
                         if os.path.commonpath([target_path, member_path]) != target_path:
-                            raise ValueError(f'Attempted Path Traversal in Zip File: {member}')
+                            raise UserError(
+                                f'The zip file can\'t be used: "{member}" would be unpacked outside its folder.'
+                            )
 
                     zf.extractall(target_path)
                 return True

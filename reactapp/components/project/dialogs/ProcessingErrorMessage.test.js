@@ -2,12 +2,13 @@ import { render, screen } from "@testing-library/react";
 
 import ProcessingErrorMessage from "./ProcessingErrorMessage";
 
-const message = 'Failed to generate visualization for "Rain".';
+const message = 'Couldn\'t add "Rain": its map layer could not be made.';
+const hint = "Check that each file is an ESRI ASCII grid and that the spatial reference is right.";
 
-it("Shows the reason under the message.", () => {
-  render(<ProcessingErrorMessage message={message} details="not a supported file format" />);
+it("Shows the hint under the message.", () => {
+  render(<ProcessingErrorMessage message={message} details={hint} />);
   expect(screen.getByText(message)).toBeInTheDocument();
-  expect(screen.getByTestId("processing-error-details")).toHaveTextContent("not a supported file format");
+  expect(screen.getByTestId("processing-error-details")).toHaveTextContent(hint);
 });
 
 it.each([

@@ -10,10 +10,13 @@ from tethysext.atcore.models.app_users import Resource, ResourceWorkflow, AppUse
 from tribs_adapter.resources import Project, Scenario, Dataset, Realization
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
 from ..backend_actions import BackendActions
-from ..exc import LinkedDatasetError, ReportedError
+from ..exc import LinkedDatasetError, ReportedError, UserError
 from tethysapp.tribs.app import Tribs as app
 
 log = logging.getLogger(__name__)
+
+_NOT_FOUND = 'This {kind} was not found. It may have been deleted: reload the page to see the current project.'
+UNEXPECTED_ERROR_MESSAGE = 'Something went wrong. Try again, and reload the page if it keeps happening.'
 
 
 class ResourceBackendHandler:
@@ -35,7 +38,7 @@ class ResourceBackendHandler:
                 try:
                     await method(self, event, action, data, session)
                 except LinkedDatasetError as e:
-                    msg = str(e)
+                    msg = e.message
 
                     def _get_linked_scenario_ids(session, dataset):
                         return [str(s.id) for s in dataset.linked_scenarios]
@@ -54,17 +57,22 @@ class ResourceBackendHandler:
                 except ReportedError as e:
                     log.exception(f'{action.get("type")} action "{action.get("id")}" failed: {e}')
                 except ValidationError as e:
-                    msg = f'Validation error occurred while handling {action.get("type")} action "{action.get("id")}".'
-                    await self.send_error(msg, action, data, {'errors': e.errors()})
-                    log.debug(msg)
-                except ValueError as e:
+                    # Name the fields: the toast shows the message only
+                    fields = ', '.join(dict.fromkeys(str(error['loc'][-1]) for error in e.errors() if error['loc']))
+                    await self.send_error(
+                        f'Some of the values are not valid ({fields}), so nothing was changed.', action, data,
+                        {'errors': e.errors()}
+                    )
+                    log.debug(f'Validation error occurred while handling {action.get("type")} action '
+                              f'"{action.get("id")}": {e}')
+                except UserError as e:
                     msg = str(e)
                     await self.send_error(msg, action, data)
                     log.debug(msg)
                 except Exception:
-                    msg = f'An unexpected error occurred while handling action: {action}'
-                    await self.send_error(msg, action, data)
-                    log.exception(msg)
+                    # Technical (any other ValueError too): the user gets a general message, the log gets the error
+                    await self.send_error(UNEXPECTED_ERROR_MESSAGE, action, data)
+                    log.exception(f'An unexpected error occurred while handling action: {action}')
 
         return _action_handler
 
@@ -143,7 +151,8 @@ class ResourceBackendHandler:
 
         project = await session.run_sync(_query, project_id=project_id)
         if not project:
-            raise ValueError(f'Could not find Project with ID "{project_id}"')
+            log.debug(f'Could not find Project with ID "{project_id}"')
+            raise UserError(_NOT_FOUND.format(kind='project'))
         return project
 
     async def get_scenario(self, session, scenario_id) -> Scenario:
@@ -160,7 +169,8 @@ class ResourceBackendHandler:
 
         scenario = await session.run_sync(_query, scenario_id=scenario_id)
         if not scenario:
-            raise ValueError(f'Could not find Scenario with ID "{scenario_id}"')
+            log.debug(f'Could not find Scenario with ID "{scenario_id}"')
+            raise UserError(_NOT_FOUND.format(kind='scenario'))
         return scenario
 
     async def get_realization(self, session, realization_id) -> Realization:
@@ -177,7 +187,8 @@ class ResourceBackendHandler:
 
         realization = await session.run_sync(_query, realization_id=realization_id)
         if not realization:
-            raise ValueError(f'Could not find Realization with ID "{realization_id}"')
+            log.debug(f'Could not find Realization with ID "{realization_id}"')
+            raise UserError(_NOT_FOUND.format(kind='realization'))
         return realization
 
     async def get_dataset(self, session, dataset_id) -> Dataset:
@@ -194,7 +205,8 @@ class ResourceBackendHandler:
 
         dataset = await session.run_sync(_query, dataset_id=dataset_id)
         if not dataset:
-            raise ValueError(f'Could not find Dataset with ID "{dataset_id}"')
+            log.debug(f'Could not find Dataset with ID "{dataset_id}"')
+            raise UserError(_NOT_FOUND.format(kind='dataset'))
         return dataset
 
     async def get_workflow(self, session, workflow_id) -> ResourceWorkflow:
@@ -211,7 +223,8 @@ class ResourceBackendHandler:
 
         workflow = await session.run_sync(_query, workflow_id=workflow_id)
         if not workflow:
-            raise ValueError(f'Could not find Workflow with ID "{workflow_id}"')
+            log.debug(f'Could not find Workflow with ID "{workflow_id}"')
+            raise UserError(_NOT_FOUND.format(kind='workflow'))
         return workflow
 
     async def get_uploads_dir(self) -> AsyncPath:

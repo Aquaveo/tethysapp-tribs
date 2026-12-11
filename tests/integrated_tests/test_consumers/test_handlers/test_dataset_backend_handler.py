@@ -5,6 +5,9 @@ import pytest
 
 from tribs_adapter.resources import Dataset, Scenario, Realization
 from tethysapp.tribs.consumers.backend_actions import BackendActions
+from tethysapp.tribs.consumers.exc import UserError
+from tethysapp.tribs.consumers.handlers.dataset_backend_handler import _read_basin_series, _read_point_series, \
+    visualization_hint
 
 
 def _get_project_file_collections(session, project):
@@ -185,8 +188,8 @@ async def test_dataset_receive_delete_linked_scenario(
                 'linked_scenarios': [scenario_id],
             },
             'message':
-                f'\'Dataset "{dataset.name}" cannot be deleted because it is linked '
-                'to one or more scenarios or realizations.\'',
+                f'Dataset "{dataset.name}" cannot be deleted because it is linked '
+                'to one or more scenarios or realizations.',
             'received': {
                 'action': {
                     'id': action_id,
@@ -252,7 +255,8 @@ async def test_dataset_receive_delete_linked_realization(
                     'linked_scenarios': [scenario_id],
                 },
             'message':
-                f'\'Dataset "{dataset.name}" cannot be deleted because it is linked to one or more scenarios or realizations.\'',  # noqa: E501
+                f'Dataset "{dataset.name}" cannot be deleted because it is linked '
+                'to one or more scenarios or realizations.',
             'received': {
                 'action': {
                     'id': action_id,
@@ -435,13 +439,11 @@ async def test_dataset_receive_delete_other_file_collection_error(
         response2 = await communicator.receive_json_from()
         assert response2["action"]["type"] == BackendActions.MESSAGE_ERROR
         payload2 = response2["payload"]
-        expected_message = (
-            "An unexpected error occurred while handling action: "
-            f"{{'id': '{action_id}', 'type': 'DATASET_DELETE'}}"
-        )
-        assert payload2["message"] == expected_message
+        assert payload2["message"] == 'Something went wrong. Try again, and reload the page if it keeps happening.'
 
-    mock_log.exception.assert_called_once_with(expected_message)
+    mock_log.exception.assert_called_once_with(
+        f"An unexpected error occurred while handling action: {{'id': '{action_id}', 'type': 'DATASET_DELETE'}}"
+    )
 
 
 @pytest.mark.asyncio
@@ -676,14 +678,16 @@ async def test_dataset_receive_create_generate_viz_error(
         progress2 = payload2["progress"]
         assert progress2["forActionId"] == action_id
         assert progress2["status"] == "Error"
-        assert progress2["message"] == 'Failed to generate visualization for "This is a new dataset".'
-        assert progress2["details"] == 'Generate Visualization Test Exception'
+        assert progress2["message"] == 'Couldn\'t add "This is a new dataset": its map layer could not be made.'
+        assert progress2["details"] == \
+            'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'
 
         # No second error message: the browser has been told
         assert await communicator.receive_nothing()
 
     mock_log.exception.assert_called_once_with(
-        f'DATASET_CREATE action "{action_id}" failed: Failed to generate visualization for "This is a new dataset".'
+        f'DATASET_CREATE action "{action_id}" failed: '
+        'Couldn\'t add "This is a new dataset": its map layer could not be made.'
     )
     post_datasets = await tribsutils.a_get_datasets(a_session, project)
     assert len(post_datasets) == num_dataset  # New dataset was deleted
@@ -865,7 +869,7 @@ async def test_dataset_receive_timeseries_not_pixel(a_session, a_dataset_with_fi
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
         payload = response["payload"]
         assert payload == {
-            'message': f'Dataset with ID: "{dataset.id}" is not a TRIBS_OUT_PIXEL dataset.',
+            'message': 'Only node output and streamflow layers have time series at a point.',
             'received':
                 {
                     'action': {
@@ -907,7 +911,7 @@ async def test_dataset_receive_timeseries_bad_point_id(
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
         payload = response["payload"]
         assert payload == {
-            'message': f'Point file for point ID: "999999" not found in dataset with ID: "{dataset.id}".',
+            'message': 'There is no time series for node 999999 in this layer.',
             'received':
                 {
                     'action': {
@@ -1055,8 +1059,7 @@ async def test_dataset_receive_timeseries_finds_the_file_by_the_node_in_it(
         for point_id in (2, 56, 6):
             response = await _request_point_timeseries(communicator, dataset, point_id, 'Nf_mm')
             assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
-            assert response["payload"]["message"] == \
-                f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset.id}".'
+            assert response["payload"]["message"] == f'There is no time series for node {point_id} in this layer.'
 
         response = await _request_point_timeseries(communicator, dataset, 1156, 'Nf_mm')
         assert response["action"]["type"] == BackendActions.DATASET_GET_PIXEL_TIMESERIES
@@ -1070,8 +1073,7 @@ async def test_dataset_receive_timeseries_unknown_variable(a_session, a_pixel_da
     async with make_communicator(project.id) as communicator:
         response = await _request_point_timeseries(communicator, dataset, 72, 'NoSuchVariable_mm')
         assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
-        assert response["payload"]["message"] == \
-            f'Variable "NoSuchVariable_mm" not found in examplebasin72.pixel of dataset with ID: "{dataset.id}".'
+        assert response["payload"]["message"] == 'This layer has no "NoSuchVariable_mm" series.'
 
 
 @pytest.mark.asyncio
@@ -1192,3 +1194,67 @@ async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realiza
         await a_session.delete(realization)
         await a_session.delete(scenario)
         await a_session.commit()
+
+
+@pytest.mark.parametrize('dataset_type, hint', [
+    (Dataset.DatasetTypes.RASTER_CONT_ASCII,
+     'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'),
+    (Dataset.DatasetTypes.RASTER_DISC_GEOTIFF_TIMESERIES,
+     'Check that each file is a GeoTIFF and that the spatial reference is right.'),
+    (Dataset.DatasetTypes.FEATURES_SHAPEFILE,
+     'Check that the zip holds the shapefile\'s .shp, .shx, .dbf and .prj files.'),
+    (Dataset.DatasetTypes.FEATURES_GEOJSON, 'Check that the file is valid GeoJSON.'),
+    (Dataset.DatasetTypes.TRIBS_TIN,
+     'Check that the mesh files (nodes, edges, triangles, elevations and Voronoi cells) are complete and belong to the '
+     'same mesh.'),
+    (Dataset.DatasetTypes.TRIBS_OUT_TIME_DYNAMIC,
+     'Check that the output files are complete and were written by this model\'s run.'),
+    (Dataset.DatasetTypes.TRIBS_NODE_LIST, 'Check that the files are complete and match the dataset type chosen.'),
+    (None, 'Check that the files are complete and match the dataset type chosen.'),
+    ('NOT_A_TYPE', 'Check that the files are complete and match the dataset type chosen.'),
+])
+def test_visualization_hint(dataset_type, hint):
+    assert visualization_hint(dataset_type) == hint
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_basin_timeseries_of_another_layer(
+    a_session, a_pixel_dataset_with_files, make_communicator
+):
+    dataset = a_pixel_dataset_with_files
+    project = await a_session.run_sync(_get_project, dataset)
+    async with make_communicator(project.id) as communicator:
+        await communicator.send_json_to(
+            {
+                "action": {"id": str(uuid.uuid4()), "type": BackendActions.DATASET_GET_MRF_OR_RFT_TIMESERIES},
+                "payload": {"id": str(dataset.id), "variable": "MAP_mm"},
+            }
+        )
+        response = await communicator.receive_json_from()
+        assert response["action"]["type"] == BackendActions.MESSAGE_ERROR
+        assert response["payload"]["message"] == 'Only basin averaged layers have basin averaged time series.'
+
+
+def test_read_point_series_unreadable_file(tmp_path, mocker):
+    """The adapter's reason a file can't be read is plain and names only the file: the user gets it."""
+    (tmp_path / 'basin_Outlet.qout').write_text('')
+    mocker.patch(
+        'tethysapp.tribs.consumers.handlers.dataset_backend_handler.read_node_file',
+        side_effect=ValueError('Line 12 of basin_Outlet.qout holds a value that is not a number.')
+    )
+    with pytest.raises(UserError) as exc:
+        _read_point_series(str(tmp_path), Dataset.DatasetTypes.TRIBS_OUT_QOUT, 'ds', 'Outlet', 'Qstrm_m3s')
+    assert str(exc.value) == \
+        "This layer's file could not be read: Line 12 of basin_Outlet.qout holds a value that is not a number."
+
+
+def test_read_basin_series_unreadable_file(tmp_path, mocker):
+    (tmp_path / 'basin0600_00.mrf').write_text('')
+    mocker.patch(
+        'tethysapp.tribs.consumers.handlers.dataset_backend_handler.read_basin_series',
+        side_effect=ValueError('basin0600_00.mrf has no rows within its run of 600 hours.')
+    )
+    with pytest.raises(UserError) as exc:
+        _read_basin_series(str(tmp_path), Dataset.DatasetTypes.TRIBS_OUT_MRF, 'ds', 'MAP_mm', run_hours=600)
+    assert str(exc.value) == \
+        "This layer's file could not be read: basin0600_00.mrf has no rows within its run of 600 hours."
