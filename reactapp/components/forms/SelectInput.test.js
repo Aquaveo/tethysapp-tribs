@@ -6,6 +6,7 @@ import { renderWithForm } from "config/tests/renderWithForm";
 import { ProjectObjectContext } from "react-tethys/context";
 
 import SelectInput from "./SelectInput";
+import FileSelect from "components/project/forms/FileSelect";
 import { select } from "react-select-event";
 import { object, string } from "yup";
 
@@ -192,6 +193,27 @@ describe("selecting a dataset uploaded with the + button", () => {
 
     expect(screen.getByTestId("value")).toHaveTextContent("1");
     expect(screen.getByTestId("location")).toHaveTextContent("null");
+  });
+  it("Does not select an earlier upload when + is clicked again on its field", () => {
+    renderWithForm(
+      <Harness>
+        <FileSelect label="Foo" selectOptions={{ name: "foo", options: mockedOptions }} />
+        <FormValue />
+      </Harness>,
+      { initialValues: { foo: "1" } }
+    );
+    // An upload to foo, then + on another field before it arrives
+    act(() => context.setDataObject({ "action-1": { objectLocation: "foo" } }));
+    act(() => context.setProjectObjectLocation("bar"));
+    act(() => context.setDataObject((prev) => (
+      { ...prev, "action-1": { ...prev["action-1"], id: "2" } }
+    )));
+
+    // + on foo again: the earlier upload is not picked up
+    act(() => screen.getByTitle("Upload New File").click());
+
+    expect(screen.getByTestId("value")).toHaveTextContent("1");
+    expect(screen.getByTestId("location")).toHaveTextContent("foo");
   });
 });
 

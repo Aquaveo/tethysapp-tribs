@@ -11,11 +11,13 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   const [rasterName, setRasterName] = useState("");
   const [rasterType, setRasterType] = useState("");
 
-  // A Model Control + button asks for the type its field takes
+  // A Model Control + button asks for the type its field takes: set it when the dialog opens, not while it is open
+  const wasShown = useRef(false);
   useEffect(() => {
-    if (show) {
+    if (show && !wasShown.current) {
       setRasterType(defaultType ?? "");
     }
+    wasShown.current = show;
   }, [show, defaultType]);
   const [spatial, setSpatial] = useState("");
 

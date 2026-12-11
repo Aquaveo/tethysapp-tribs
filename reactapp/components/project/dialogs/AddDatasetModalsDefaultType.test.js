@@ -29,6 +29,13 @@ describe.each(MODALS)("%s", (_name, Modal, typeLabel, type) => {
     expect(screen.getByLabelText(typeLabel)).toHaveValue("");
   });
 
+  it("Keeps the type picked while open when the default changes", () => {
+    const { rerender } = render(<Modal show defaultType={type} />);
+    rerender(<Modal show />);
+
+    expect(screen.getByLabelText(typeLabel)).toHaveValue(type);
+  });
+
   it("Drops the default when opened again without one", () => {
     const { rerender } = render(<Modal show defaultType={type} />);
     rerender(<Modal show={false} />);
