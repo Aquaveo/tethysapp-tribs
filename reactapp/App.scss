@@ -18,7 +18,7 @@ body {
   overflow: hidden;
 }
 
+/* Below the header; toastify's own z-index keeps toasts above side panels and modals. */
 .Toastify__toast-container--top-right {
-  z-index: 999;
   top: 56px;
 }
