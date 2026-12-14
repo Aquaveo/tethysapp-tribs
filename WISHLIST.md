@@ -159,10 +159,6 @@ variables under "More variables". Deferred:
 
 ## App
 
-- **Declare `d3-interpolate`.** `reactapp/lib/colorRamps.js` imports `d3-interpolate`, which only arrives through
-  `d3`; nothing imports `d3` itself. Replace it: `npm uninstall d3 && npm install d3-interpolate@^3.0.1` (review of
-  PR #25, 2026-12-14). Left out of #25 so the `package-lock.json` change doesn't conflict up the PR stack.
-
 - **Dev-only React root URL.** `reactapp/config/development.env` now sets `TETHYS_APP_ROOT_URL="/"` for the
   standalone-mode dev container. If the tribs app is also developed in multi-app mode, the dev container should write
   its own copy of that file (as the production Dockerfile does) instead of changing the shared one.
