@@ -225,7 +225,7 @@ class DatasetBackendHandler(RBH):
 
     @RBH.action_handler
     async def receive_mrf_or_rft_timeseries(self, event, action, data, session):
-        """Handle received get pixel timeseries messages."""
+        """Handle received get mrf/rft timeseries messages."""
         dataset_id = data.get('id')
         variable = data.get('variable')
         dataset = await self.get_dataset(session, dataset_id)
