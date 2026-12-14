@@ -19,6 +19,21 @@ from .resource_backend_handler import ResourceBackendHandler as RBH
 log = logging.getLogger(__name__)
 
 
+def _quoted_list(names):
+    """``"A"``, ``"A" and "B"`` or ``"A", "B" and "C"``."""
+    quoted = [f'"{name}"' for name in names]
+    return quoted[0] if len(quoted) == 1 else f'{", ".join(quoted[:-1])} and {quoted[-1]}'
+
+
+def linked_to_text(scenario_names, realization_names):
+    """What a dataset is linked to, for a message: ``scenario "A" and realizations "B" and "C"``."""
+    parts = []
+    for kind, names in (('scenario', scenario_names), ('realization', realization_names)):
+        if names:
+            parts.append(f'{kind}{"s" if len(names) > 1 else ""} {_quoted_list(names)}')
+    return ' and '.join(parts)
+
+
 def visualization_hint(dataset_type):
     """What the user can check when the files of a dataset of ``dataset_type`` could not be visualized."""
     try:
@@ -26,11 +41,11 @@ def visualization_hint(dataset_type):
     except ValueError:  # it runs while a failure is cleaned up, so it must not fail itself
         name = ''
     if 'GEOTIFF' in name:
-        return 'Check that each file is a GeoTIFF and that the spatial reference is right.'
+        return 'Check that each file is a GeoTIFF and that the spatial reference is correct.'
     if 'ASCII' in name:
-        return 'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'
+        return 'Check that each file is an ESRI ASCII grid and that the spatial reference is correct.'
     if name == 'FEATURES_SHAPEFILE':
-        return 'Check that the zip holds the shapefile\'s .shp, .shx, .dbf and .prj files.'
+        return 'Check that the zip contains the shapefile\'s .shp, .shx, .dbf and .prj files.'
     if name == 'FEATURES_GEOJSON':
         return 'Check that the file is valid GeoJSON.'
     if name == 'TRIBS_TIN':
@@ -209,9 +224,11 @@ class DatasetBackendHandler(RBH):
 
         def _check_for_links(_, dataset):
             if dataset.linked_scenarios or dataset.linked_realizations:
+                linked_to = linked_to_text(
+                    [s.name for s in dataset.linked_scenarios], [r.name for r in dataset.linked_realizations]
+                )
                 raise LinkedDatasetError(
-                    f'Dataset "{dataset.name}" cannot be deleted because it is linked to one or more scenarios or realizations.',  # noqa: E501
-                    dataset
+                    f'Dataset "{dataset.name}" cannot be deleted because it is linked to {linked_to}.', dataset
                 )
 
         await session.run_sync(_check_for_links, dataset)

@@ -7,7 +7,7 @@ from tribs_adapter.resources import Dataset, Scenario, Realization
 from tethysapp.tribs.consumers.backend_actions import BackendActions
 from tethysapp.tribs.consumers.exc import UserError
 from tethysapp.tribs.consumers.handlers.dataset_backend_handler import _read_basin_series, _read_point_series, \
-    visualization_hint
+    linked_to_text, visualization_hint
 
 
 def _get_project_file_collections(session, project):
@@ -189,7 +189,7 @@ async def test_dataset_receive_delete_linked_scenario(
             },
             'message':
                 f'Dataset "{dataset.name}" cannot be deleted because it is linked '
-                'to one or more scenarios or realizations.',
+                'to scenario "test-dataset-remove-link-scenario".',
             'received': {
                 'action': {
                     'id': action_id,
@@ -256,7 +256,7 @@ async def test_dataset_receive_delete_linked_realization(
                 },
             'message':
                 f'Dataset "{dataset.name}" cannot be deleted because it is linked '
-                'to one or more scenarios or realizations.',
+                'to scenario "test-dataset-remove-link-scenario" and realization "test-dataset-remove-link-realization".',  # noqa: E501
             'received': {
                 'action': {
                     'id': action_id,
@@ -680,7 +680,7 @@ async def test_dataset_receive_create_generate_viz_error(
         assert progress2["status"] == "Error"
         assert progress2["message"] == 'Couldn\'t add "This is a new dataset": its map layer could not be made.'
         assert progress2["details"] == \
-            'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'
+            'Check that each file is an ESRI ASCII grid and that the spatial reference is correct.'
 
         # No second error message: the browser has been told
         assert await communicator.receive_nothing()
@@ -1198,11 +1198,11 @@ async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realiza
 
 @pytest.mark.parametrize('dataset_type, hint', [
     (Dataset.DatasetTypes.RASTER_CONT_ASCII,
-     'Check that each file is an ESRI ASCII grid and that the spatial reference is right.'),
+     'Check that each file is an ESRI ASCII grid and that the spatial reference is correct.'),
     (Dataset.DatasetTypes.RASTER_DISC_GEOTIFF_TIMESERIES,
-     'Check that each file is a GeoTIFF and that the spatial reference is right.'),
+     'Check that each file is a GeoTIFF and that the spatial reference is correct.'),
     (Dataset.DatasetTypes.FEATURES_SHAPEFILE,
-     'Check that the zip holds the shapefile\'s .shp, .shx, .dbf and .prj files.'),
+     'Check that the zip contains the shapefile\'s .shp, .shx, .dbf and .prj files.'),
     (Dataset.DatasetTypes.FEATURES_GEOJSON, 'Check that the file is valid GeoJSON.'),
     (Dataset.DatasetTypes.TRIBS_TIN,
      'Check that the mesh files (nodes, edges, triangles, elevations and Voronoi cells) are complete and belong to the '
@@ -1258,3 +1258,13 @@ def test_read_basin_series_unreadable_file(tmp_path, mocker):
         _read_basin_series(str(tmp_path), Dataset.DatasetTypes.TRIBS_OUT_MRF, 'ds', 'MAP_mm', run_hours=600)
     assert str(exc.value) == \
         "This layer's file could not be read: basin0600_00.mrf has no rows within its run of 600 hours."
+
+
+@pytest.mark.parametrize('scenario_names, realization_names, text', [
+    (['A'], [], 'scenario "A"'),
+    ([], ['R'], 'realization "R"'),
+    (['A', 'B'], ['R'], 'scenarios "A" and "B" and realization "R"'),
+    (['A'], ['R', 'S', 'T'], 'scenario "A" and realizations "R", "S" and "T"'),
+])
+def test_linked_to_text(scenario_names, realization_names, text):
+    assert linked_to_text(scenario_names, realization_names) == text
