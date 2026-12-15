@@ -40,8 +40,8 @@ def check_collected_output(realization, input_file, model_root):
     problems = getattr(realization, 'output_problems', [])
     if problems:
         raise RuntimeError(
-            f'The output of the run in "{os.path.basename(input_file)}" could not all be collected: '
-            + ' '.join(problems)
+            f'The output of the run in "{os.path.basename(input_file)}" could not all be collected: ' +
+            ' '.join(problems)
         )
 
 
