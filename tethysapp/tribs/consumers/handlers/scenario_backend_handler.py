@@ -4,6 +4,7 @@ from sqlalchemy.orm.session import make_transient
 
 from tribs_adapter.resources import Scenario, Dataset
 from ..backend_actions import BackendActions
+from ..exc import UserError
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ def _parse_srid(value):
     except (TypeError, ValueError):
         srid = 0
     if isinstance(value, bool) or srid <= 0 or str(srid) != str(value).strip():
-        raise ValueError(f'Invalid SRID: "{value}". It must be a positive integer, such as 26913.')
+        raise UserError(f'Invalid SRID: "{value}". It must be a positive integer, such as 26913.')
     return srid
 
 
