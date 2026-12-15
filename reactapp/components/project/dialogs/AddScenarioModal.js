@@ -4,13 +4,16 @@ import { useRef, useState } from "react";
 
 import FormModal from "components/dialogs/FormModal";
 import removeZipExtension from "lib/removeZipExt";
+import SpatialDropdown from "../forms/SpatialDropdown";
 
 const AddScenarioModal = ({ onSubmit, onClose, show = false }) => {
   const [scenarioName, setScenarioName] = useState("");
+  const [srid, setSrid] = useState("");
   const nameInputRef = useRef();
 
   const resetFields = () => {
     setScenarioName("");
+    setSrid("");
   };
 
   const handleClose = () => {
@@ -22,6 +25,7 @@ const AddScenarioModal = ({ onSubmit, onClose, show = false }) => {
     // Scenario Create Action
     onSubmit({
       name: removeZipExtension(scenarioName),
+      srid: srid,
       data: event.target.result,
       file: "file",
       type: "stl",
@@ -53,6 +57,23 @@ const AddScenarioModal = ({ onSubmit, onClose, show = false }) => {
             />
             <Form.Control.Feedback type="invalid">
               Please provide a name for the Scenario.
+            </Form.Control.Feedback>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Spatial Reference System</Form.Label>
+            <SpatialDropdown onSelect={(option) => setSrid(option.value)} select={srid} />
+            {/* The dropdown is not a form element; this hidden copy of its value makes the form require one. */}
+            <Form.Control
+              id="add-scenario-srid-value"
+              className="d-none"
+              value={srid}
+              onChange={() => {}}
+              tabIndex={-1}
+              aria-hidden="true"
+              required
+            />
+            <Form.Control.Feedback type="invalid">
+              Please select a spatial reference system for the Scenario.
             </Form.Control.Feedback>
           </Form.Group>
         </>

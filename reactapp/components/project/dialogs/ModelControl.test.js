@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import ModelControl from "./ModelControl";
 import { serialized_project } from "config/tests/mocks/projectContext";
 import { ModalContext, ProjectObjectContext } from "react-tethys/context";
@@ -7,6 +7,28 @@ import AddGenericDatasetModal from "./AddGenericDatasetModal";
 
 const datasets = serialized_project.datasets;
 const modelScenario = serialized_project.scenarios;
+
+// The real dropdown searches spatial references over the network; a plain select is enough here.
+jest.mock("../forms/SpatialDropdown", () => {
+  // eslint-disable-next-line react/prop-types
+  const MockSpatialDropdown = ({ onSelect, select, isDisabled }) => (
+    <select
+      aria-label="Spatial Reference"
+      value={select}
+      disabled={isDisabled}
+      onChange={(e) => onSelect({ value: e.target.value, label: e.target.value })}
+    >
+      <option value="">None</option>
+      <option value="26913">26913</option>
+      <option value="32613">32613</option>
+    </select>
+  );
+  return MockSpatialDropdown;
+});
+
+const TIN_ID = "2508e47b-e6dd-41da-9784-461049f013c3";
+const withTinSrid = (srid) =>
+  datasets.map((d) => (d.id === TIN_ID ? { ...d, srid: srid } : d));
 
 jest.setTimeout(60000);
 describe("Model Control", () => {
@@ -90,6 +112,49 @@ describe("Model Control", () => {
 
     expect(submitCallback).toHaveBeenCalled();
     expect(closeCallback).toHaveBeenCalled();
+  });
+
+  it("Shows the scenario's saved spatial reference system", () => {
+    render(<ModelControl modelScenario={modelScenario[0]} datasets={datasets} show />);
+
+    expect(screen.getByLabelText("Spatial Reference")).toHaveValue("26913");
+  });
+
+  it("Disables the spatial reference system when read only", () => {
+    render(<ModelControl modelScenario={modelScenario[0]} datasets={datasets} readOnly show />);
+
+    expect(screen.getByLabelText("Spatial Reference")).toBeDisabled();
+  });
+
+  it("Hides the spatial reference system when read only and not set", () => {
+    const scenario = { ...modelScenario[0], attributes: { ...modelScenario[0].attributes, srid: null } };
+    render(<ModelControl modelScenario={scenario} datasets={datasets} readOnly show />);
+
+    expect(screen.queryByLabelText("Spatial Reference")).not.toBeInTheDocument();
+  });
+
+  it("Warns when the spatial reference system differs from the TIN's", async () => {
+    const user = userEvent.setup();
+    render(<ModelControl modelScenario={modelScenario[0]} datasets={withTinSrid("26913")} show />);
+
+    expect(screen.queryByText(/The TIN uses/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Spatial Reference"), "32613");
+
+    expect(screen.getByText(/The TIN uses EPSG:26913/)).toBeInTheDocument();
+  });
+
+  it("Submits a changed spatial reference system", async () => {
+    const user = userEvent.setup();
+    const submitCallback = jest.fn();
+    render(
+      <ModelControl modelScenario={modelScenario[0]} datasets={datasets} updateScenario={submitCallback} show />
+    );
+
+    await user.selectOptions(screen.getByLabelText("Spatial Reference"), "32613");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(submitCallback).toHaveBeenCalled());
+    expect(submitCallback.mock.calls[0][0].attributes.srid).toBe("32613");
   });
 
   it.skip("Auto Selects the new dataset type when it's added.", async () => {
