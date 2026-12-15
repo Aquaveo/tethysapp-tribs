@@ -1,28 +1,23 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { datasetPropTypes } from "components/tree/propTypes";
 import { CzmlDataSource, Model } from "resium";
-import { CallbackProperty, Cartesian3, Color, ColorMaterialProperty, Transforms } from "cesium";
+import { CallbackProperty, Cartesian3, ColorMaterialProperty, Transforms } from "cesium";
+import { featureColor } from "components/graphics-window/featureColor";
 import { makeSolidColorShader, setSolidColor } from "components/graphics-window/GltfLayers";
+import NodeColumns from "components/graphics-window/NodeColumns";
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
 import { useLayerValuesState } from "hooks/useLayerValues";
-import { rampColor, resolveRampName } from "lib/colorRamps";
+import { resolveRampName } from "lib/colorRamps";
+import { resolveColumns, supportsColumns } from "lib/columns";
 import extractLayerName from "lib/extractLayerName";
-import { featureValue, findValueVariable, hasValues, normalize, rowIndexForTime } from "lib/layerValues";
+import { featureValue, findValueVariable, hasValues, rowIndexForTime } from "lib/layerValues";
 
-// A feature without a value (as the backend draws features before they are colored)
-const NO_VALUE_BYTES = [160, 160, 160];
+export { featureColor };
+
 const POLYGON_ALPHA = 175;
 // The basin polygon under a mesh surface (see CzmlValueLayer): kept for its outline's place and its id, not to be seen
 const HIDDEN_POLYGON_ALPHA = 1;
-
-/** The Cesium color of a value on a ramp; gray when there is no value. */
-export function featureColor(rampName, value, variable, alpha = 255) {
-  const t = normalize(value, variable?.min, variable?.max);
-  if (t === null) return Color.fromBytes(...NO_VALUE_BYTES, alpha);
-  const { r, g, b } = rampColor(rampName, t);
-  return Color.fromBytes(r, g, b, alpha);
-}
 
 // The color each value-layer polygon currently reads its fill from (see setPolygonColor)
 const polygonColors = new WeakMap();
@@ -79,9 +74,13 @@ export function clearFeatureColors(dataSource, polygonAlpha = POLYGON_ALPHA) {
  */
 const CzmlValueLayer = ({ dataset }) => {
   const TETHYS_MEDIA_URL = process.env.TETHYS_MEDIA_URL;
-  const { visibleCZMLObject, visibleObjects, meshClockTime, colorRamps } = useContext(GraphicsWindowVisualsContext);
+  const {
+    visibleCZMLObject, visibleObjects, meshClockTime, colorRamps, columns,
+  } = useContext(GraphicsWindowVisualsContext);
   const { projectId } = useContext(ProjectContext);
   const [dataSource, setDataSource] = useState(null);
+  // What the columns of node output were last drawn from (see below)
+  const lastColumnData = useRef(null);
 
   const variable = findValueVariable(dataset, visibleCZMLObject?.[dataset.id]);
   const { values, loading } = useLayerValuesState(variable ? TETHYS_MEDIA_URL + variable.values : null);
@@ -139,8 +138,30 @@ const CzmlValueLayer = ({ dataset }) => {
   const url = dataset.viz.url?.[0];
   if (!url) return null;
   const shown = Boolean(visibleObjects?.[projectId]?.includes(dataset.id));
+  // Node output can stand its values up as columns (see NodeColumns), switched on in the layer's legend
+  const columnSetting = supportsColumns(dataset) ? resolveColumns(dataset, columns) : null;
+  const variableValues = values && variable && values.variable === variable.name ? values : null;
+  // While the values of a newly selected variable load, the columns keep those of the variable before (as the
+  // features keep their colors): dropping to stubs for that moment makes them jump.
+  if (variableValues) {
+    lastColumnData.current = { values: variableValues, variable };
+  } else if (!loading) {
+    lastColumnData.current = null;
+  }
+  const columnData = lastColumnData.current ?? { values: null, variable };
   return (
     <>
+      {columnSetting?.enabled && dataSource && (
+        <NodeColumns
+          dataSource={dataSource}
+          values={columnData.values}
+          row={columnData.values ? rowIndexForTime(columnData.values, meshClockTime) : 0}
+          rampName={rampName}
+          variable={columnData.variable}
+          scale={columnSetting.scale}
+          show={shown && Boolean(variable)}
+        />
+      )}
       <CzmlDataSource
         key={`czml-values-${dataset.id}-${url}`}
         data={TETHYS_MEDIA_URL + url}

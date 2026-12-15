@@ -9,7 +9,8 @@ import { LegendsRegistryContext } from "react-tethys/context";
  * The tree item that renders the layer calls this with the same props it would give a legend: the dataset, the
  * layer/variable name (`uniqueId`), the legend image urls and time step of the current glTF time step, the
  * variable (label, units, range) and the realization name. `order` is the entry's sort key in project-tree
- * order (see lib/legends.js). `onColorRampChange` is kept in a ref so a new callback identity never re-registers.
+ * order (see lib/legends.js). `onColorRampChange` and `onColumnsChange` are kept in refs so a new callback identity
+ * never re-registers.
  */
 export default function useLegendEntry({
   id,
@@ -22,11 +23,15 @@ export default function useLegendEntry({
   variable,
   realizationName,
   onColorRampChange,
+  onColumnsChange,
 }) {
   const { registerLegend, unregisterLegend } = useContext(LegendsRegistryContext);
   const rampCallbackRef = useRef(onColorRampChange);
   rampCallbackRef.current = onColorRampChange;
   const forwardRampChange = useCallback((rampName) => rampCallbackRef.current?.(rampName), []);
+  const columnsCallbackRef = useRef(onColumnsChange);
+  columnsCallbackRef.current = onColumnsChange;
+  const forwardColumnsChange = useCallback((setting) => columnsCallbackRef.current?.(setting), []);
 
   // Arrays are compared by content: a tree item builds a fresh array on every render.
   const orderKey = JSON.stringify(order ?? []);
@@ -48,6 +53,7 @@ export default function useLegendEntry({
       variable,
       realizationName,
       onColorRampChange: forwardRampChange,
+      onColumnsChange: forwardColumnsChange,
     });
   }, [
     id,
@@ -60,6 +66,7 @@ export default function useLegendEntry({
     variable,
     realizationName,
     forwardRampChange,
+    forwardColumnsChange,
     registerLegend,
   ]);
 
