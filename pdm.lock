@@ -4330,11 +4330,11 @@ files = [
 
 [[package]]
 name = "tribs-adapter"
-version = "0.3.8"
+version = "0.3.9"
 requires_python = ">=3.13"
 git = "https://github.com/Aquaveo/tribs-adapter.git"
-ref = "v0.3.8"
-revision = "96fa5c2bbe96277a0258c853e3659eee77194bdc"
+ref = "v0.3.9"
+revision = "65a6018ba1f457e292575e3198e0839f4c5b949f"
 summary = "Adapts tRIBS hydrolgic modeling data and workflows for Python applications."
 dependencies = [
     "StrEnum>=0.4.15",
