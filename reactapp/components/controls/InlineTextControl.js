@@ -36,26 +36,33 @@ const InlineTextControl = ({ onSave, onCancel, ...props }) => {
     onCancel();
   }, [onCancel]);
 
+  // Focus the field and select its text once, when it opens. Not again when the parent re-renders: that would select
+  // what has been typed so far, and the next key would replace it.
   useEffect(() => {
     const inputControl = inputControlRef.current;
     inputControl.focus();
     inputControl.select();
-    inputControl.addEventListener("keydown", (event) => {
-      switch (event.code) {
-        case "Enter":
-        case "NumpadEnter":
-          event.preventDefault();
-          handleSave();
-          break;
-        case "Escape":
-          event.preventDefault();
-          handleCancel();
-          break;
-        default:
-          break;
-      }
-    });
-  }, [handleSave, handleCancel]);
+  }, []);
+
+  const handleKeyDown = (event) => {
+    // Enter that confirms an input method composition (e.g. Japanese) is not a save
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+    switch (event.code) {
+      case "Enter":
+      case "NumpadEnter":
+        event.preventDefault();
+        handleSave();
+        break;
+      case "Escape":
+        event.preventDefault();
+        handleCancel();
+        break;
+      default:
+        break;
+    }
+  };
 
   return (
     <div className="d-flex" style={{width: "100%"}}>
@@ -65,6 +72,7 @@ const InlineTextControl = ({ onSave, onCancel, ...props }) => {
           size="sm"
           className={isValid ? "me-1 is-valid" : "me-1 is-invalid"}
           onChange={validateText}
+          onKeyDown={handleKeyDown}
           {...props}
         />
       </InputGroup>
