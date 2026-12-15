@@ -1,8 +1,12 @@
+import zipfile
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 
+from tethysapp.tribs.condor_workflows.executables import upload_realization_exe
 from tethysapp.tribs.condor_workflows.executables.upload_realization_exe import check_collected_output
+from tribs_adapter.resources import Realization
 
 
 def test_check_collected_output_accepts_output_collected_without_a_problem():
@@ -33,3 +37,26 @@ def test_check_collected_output_accepts_a_realization_of_an_adapter_without_outp
     realization = SimpleNamespace(linked_datasets=['Time-Integrated Output'])
 
     assert check_collected_output(realization, '/upload/salas/salas.in', '/upload/salas') is None
+
+
+def test_run_ends_the_upload_in_error_when_the_output_was_not_all_collected(tmp_path):
+    problem = 'The run wrote no mesh with salas: there are no salas.nodes, .edges, .tri and .z files.'
+    realization = mock.MagicMock(linked_datasets=['Time-Integrated Output'], output_problems=[problem])
+    session = mock.MagicMock()
+    session.query.return_value.get.return_value = realization
+    archive = tmp_path / 'salas.zip'
+    with zipfile.ZipFile(archive, 'w') as z:
+        z.writestr('salas/salas.in', 'STARTDATE:\n')
+
+    with mock.patch.object(upload_realization_exe, 'sessionmaker', return_value=mock.Mock(return_value=session)), \
+         mock.patch.object(upload_realization_exe, 'create_engine'), \
+         mock.patch.object(upload_realization_exe, 'GeoServerSpatialDatasetEngine'), \
+         mock.patch.object(upload_realization_exe, 'TribsSpatialManager'), \
+         pytest.raises(RuntimeError, match='could not all be collected: The run wrote no mesh with salas'):
+        upload_realization_exe.run(
+            'postgresql://db', 'project-id', 'scenario-id', 'realization-id', str(archive), '32613',
+            'http://geoserver/rest/', 'http://public/rest/', 'admin', 'pass', 'upload'
+        )
+
+    realization.init.assert_called_once()
+    realization.set_status.assert_called_once_with('upload', Realization.STATUS_ERROR)
