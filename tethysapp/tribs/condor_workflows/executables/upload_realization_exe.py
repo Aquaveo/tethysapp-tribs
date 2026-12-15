@@ -14,6 +14,37 @@ from tribs_adapter.resources import Scenario, Realization, Project
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
 
 
+def check_collected_output(realization, input_file, model_root):
+    """Refuse an upload whose output was not found, or not all collected.
+
+    ``Realization.init`` keeps the output it can and lists what went wrong in ``output_problems``: tRIBSpar output it
+    could not put together, or the mesh tRIBS wrote with the output not kept. Without that mesh the output is drawn
+    on the scenario mesh, whose node order may not be the output's, so the values can be on the wrong cells.
+
+    Args:
+        realization(Realization): The realization, after ``init``.
+        input_file(str): Path of the tRIBS input file of the upload.
+        model_root(str): The folder the paths of the input file are relative to.
+
+    Raises:
+        RuntimeError: When nothing was linked to the realization, or ``init`` listed a problem.
+    """
+    if not realization.linked_datasets:
+        raise RuntimeError(
+            'No output files were found at the locations named by the OUTFILENAME and OUTHYDROFILENAME cards '
+            f'of "{os.path.basename(input_file)}" (relative to {model_root}). Nothing was linked to the '
+            'realization.'
+        )
+
+    # An adapter from before output_problems has no such list
+    problems = getattr(realization, 'output_problems', [])
+    if problems:
+        raise RuntimeError(
+            f'The output of the run in "{os.path.basename(input_file)}" could not all be collected: ' +
+            ' '.join(problems)
+        )
+
+
 def run(
     resource_db_url, project_id, scenario_id, resource_id, input_archive, srid, geoserver_endpoint,
     geoserver_public_endpoint, geoserver_username, geoserver_password, status_key
@@ -77,12 +108,7 @@ def run(
 
             # Initialize the realization and its output datasets, including viz
             realization.init(scenario=scenario, model_root=model_root, spatial_manager=gs_manager)
-            if not realization.linked_datasets:
-                raise RuntimeError(
-                    'No output files were found at the locations named by the OUTFILENAME and OUTHYDROFILENAME cards '
-                    f'of "{os.path.basename(input_file)}" (relative to {model_root}). Nothing was linked to the '
-                    'realization.'
-                )
+            check_collected_output(realization, input_file, model_root)
 
         realization.set_status(status_key, Realization.STATUS_SUCCESS)
         resource_db_session.commit()

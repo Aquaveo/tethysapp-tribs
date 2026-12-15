@@ -1,0 +1,62 @@
+import zipfile
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+
+from tethysapp.tribs.condor_workflows.executables import upload_realization_exe
+from tethysapp.tribs.condor_workflows.executables.upload_realization_exe import check_collected_output
+from tribs_adapter.resources import Realization
+
+
+def test_check_collected_output_accepts_output_collected_without_a_problem():
+    realization = SimpleNamespace(linked_datasets=['Time-Integrated Output', 'Output Mesh'], output_problems=[])
+
+    assert check_collected_output(realization, '/upload/salas/salas.in', '/upload/salas') is None
+
+
+def test_check_collected_output_refuses_an_upload_without_output():
+    realization = SimpleNamespace(linked_datasets=[], output_problems=[])
+
+    with pytest.raises(RuntimeError, match=r'No output files were found .* of "salas.in" \(relative to /upload/salas'):
+        check_collected_output(realization, '/upload/salas/salas.in', '/upload/salas')
+
+
+def test_check_collected_output_refuses_output_whose_mesh_was_not_kept():
+    """The output would be drawn on the scenario mesh: on the wrong cells when tRIBS renumbered the nodes."""
+    problem = 'The run wrote no mesh with salas: there are no salas.nodes, .edges, .tri and .z files.'
+    realization = SimpleNamespace(linked_datasets=['Time-Integrated Output'], output_problems=[problem])
+
+    with pytest.raises(RuntimeError) as error:
+        check_collected_output(realization, '/upload/salas/salas.in', '/upload/salas')
+
+    assert str(error.value) == f'The output of the run in "salas.in" could not all be collected: {problem}'
+
+
+def test_check_collected_output_accepts_a_realization_of_an_adapter_without_output_problems():
+    realization = SimpleNamespace(linked_datasets=['Time-Integrated Output'])
+
+    assert check_collected_output(realization, '/upload/salas/salas.in', '/upload/salas') is None
+
+
+def test_run_ends_the_upload_in_error_when_the_output_was_not_all_collected(tmp_path):
+    problem = 'The run wrote no mesh with salas: there are no salas.nodes, .edges, .tri and .z files.'
+    realization = mock.MagicMock(linked_datasets=['Time-Integrated Output'], output_problems=[problem])
+    session = mock.MagicMock()
+    session.query.return_value.get.return_value = realization
+    archive = tmp_path / 'salas.zip'
+    with zipfile.ZipFile(archive, 'w') as z:
+        z.writestr('salas/salas.in', 'STARTDATE:\n')
+
+    with mock.patch.object(upload_realization_exe, 'sessionmaker', return_value=mock.Mock(return_value=session)), \
+         mock.patch.object(upload_realization_exe, 'create_engine'), \
+         mock.patch.object(upload_realization_exe, 'GeoServerSpatialDatasetEngine'), \
+         mock.patch.object(upload_realization_exe, 'TribsSpatialManager'), \
+         pytest.raises(RuntimeError, match='could not all be collected: The run wrote no mesh with salas'):
+        upload_realization_exe.run(
+            'postgresql://db', 'project-id', 'scenario-id', 'realization-id', str(archive), '32613',
+            'http://geoserver/rest/', 'http://public/rest/', 'admin', 'pass', 'upload'
+        )
+
+    realization.init.assert_called_once()
+    realization.set_status.assert_called_once_with('upload', Realization.STATUS_ERROR)
