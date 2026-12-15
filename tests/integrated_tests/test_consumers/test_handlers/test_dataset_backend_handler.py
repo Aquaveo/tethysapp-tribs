@@ -1446,7 +1446,9 @@ async def test_dataset_receive_create_generates_one_visualization_at_a_time(
     await mock_get_uploads_dir(project.id, action_id, dataset_files)
     lock_held = []
     mocker.patch.object(
-        Dataset, 'generate_visualization', autospec=True,
+        Dataset,
+        'generate_visualization',
+        autospec=True,
         side_effect=lambda *args, **kwargs: lock_held.append(dataset_backend_handler._VISUALIZATION_LOCK.locked())
     )
 
