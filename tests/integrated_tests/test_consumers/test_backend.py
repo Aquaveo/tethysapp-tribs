@@ -399,6 +399,13 @@ async def test_send_acknowledge_sends_message_acknowledge():
     assert message['action']['type'] == 'MESSAGE_ACKNOWLEDGE'
     assert message['payload'] == {
         'message': 'Saved',
-        'received': {'action': 'DATASET_CREATE', 'payload': {'id': '1234'}},
-        'details': {'foo': 'bar'},
+        'received': {
+            'action': 'DATASET_CREATE',
+            'payload': {
+                'id': '1234'
+            }
+        },
+        'details': {
+            'foo': 'bar'
+        },
     }

@@ -33,22 +33,26 @@ def _folders_in(directory):
 
 # get_uploads_dir
 
+
 def test_get_uploads_dir(tmp_path):
     assert uploads.get_uploads_dir(tmp_path, PROJECT_ID, ACTION_ID) == tmp_path / 'uploads' / PROJECT_ID / ACTION_ID
 
 
-@pytest.mark.parametrize('project_id, action_id', [
-    ('../../etc', ACTION_ID),
-    (PROJECT_ID, '../other'),
-    (PROJECT_ID, None),
-    (None, ACTION_ID),
-])
+@pytest.mark.parametrize(
+    'project_id, action_id', [
+        ('../../etc', ACTION_ID),
+        (PROJECT_ID, '../other'),
+        (PROJECT_ID, None),
+        (None, ACTION_ID),
+    ]
+)
 def test_get_uploads_dir_rejects_non_uuid_ids(tmp_path, project_id, action_id):
     with pytest.raises(ValueError, match='Invalid'):
         uploads.get_uploads_dir(tmp_path, project_id, action_id)
 
 
 # write_chunk
+
 
 @pytest.mark.parametrize('file_name', ['', '.', '..', '../evil.txt', 'sub/evil.txt', '/abs/evil.txt', None, 5])
 def test_write_chunk_rejects_unsafe_file_names(tmp_path, file_name):
@@ -77,6 +81,7 @@ def test_write_chunk_resend_replaces_piece(tmp_path):
 
 # complete_upload
 
+
 def test_complete_upload_joins_pieces_received_out_of_order(tmp_path):
     _write(tmp_path, 'a.txt', 3, 3, b'C')
     _write(tmp_path, 'a.txt', 1, 3, b'A')
@@ -100,15 +105,31 @@ def test_complete_upload_missing_piece_changes_nothing(tmp_path):
     assert _files_in(tmp_path) == ['_a.txt.chunk.1']
 
 
-@pytest.mark.parametrize('files', [
-    None,
-    [],
-    ['a.txt'],
-    [{'name': '../a.txt', 'numChunks': 1}],
-    [{'name': 'a.txt', 'numChunks': 0}],
-    [{'name': 'a.txt'}],
-    [{'name': 'a.txt', 'numChunks': 1}, {'name': 'a.txt', 'numChunks': 1}],
-])
+@pytest.mark.parametrize(
+    'files', [
+        None,
+        [],
+        ['a.txt'],
+        [{
+            'name': '../a.txt',
+            'numChunks': 1
+        }],
+        [{
+            'name': 'a.txt',
+            'numChunks': 0
+        }],
+        [{
+            'name': 'a.txt'
+        }],
+        [{
+            'name': 'a.txt',
+            'numChunks': 1
+        }, {
+            'name': 'a.txt',
+            'numChunks': 1
+        }],
+    ]
+)
 def test_complete_upload_rejects_malformed_file_lists(tmp_path, files):
     with pytest.raises(ValueError):
         uploads.complete_upload(tmp_path, files)
@@ -137,6 +158,7 @@ def test_complete_upload_rejects_zip_path_traversal(tmp_path):
 
 # flatten_directory
 
+
 def test_flatten_directory_keeps_existing_top_level_file(tmp_path):
     (tmp_path / 'a.txt').write_text('top')
     (tmp_path / 'sub').mkdir()
@@ -164,10 +186,21 @@ def test_flatten_directory_removes_emptied_folders_and_keeps_one_still_holding_a
 
 
 def test_complete_upload_leaves_no_folders_from_a_zip(tmp_path):
-    _write(tmp_path, 'shapes.zip', 1, 1, _zip_bytes({
-        'shapes/': '', 'shapes/empty/': '',  # folder entries, as Finder and Windows write them
-        'shapes/data/geometry/w.shp': 'shp', 'shapes/data/attributes/w.dbf': 'dbf', 'shapes/w.prj': 'prj',
-    }))
+    _write(
+        tmp_path,
+        'shapes.zip',
+        1,
+        1,
+        _zip_bytes(
+            {
+                'shapes/': '',
+                'shapes/empty/': '',  # folder entries, as Finder and Windows write them
+                'shapes/data/geometry/w.shp': 'shp',
+                'shapes/data/attributes/w.dbf': 'dbf',
+                'shapes/w.prj': 'prj',
+            }
+        )
+    )
 
     names = uploads.complete_upload(tmp_path, [{'name': 'shapes.zip', 'numChunks': 1}])
 
@@ -183,10 +216,13 @@ def test_complete_upload_refuses_upload_left_with_no_files(tmp_path, entries):
         uploads.complete_upload(tmp_path, [{'name': 'nothing.zip', 'numChunks': 1}])
 
 
-@pytest.mark.parametrize('name, data', [
-    ('not-a-zip.zip', b'This is a text file with a .zip name.'),
-    ('cut-in-half.ZIP', _zip_bytes({'a.txt': 'hello world ' * 100})[:100]),
-], ids=['text', 'truncated-uppercase-extension'])
+@pytest.mark.parametrize(
+    'name, data', [
+        ('not-a-zip.zip', b'This is a text file with a .zip name.'),
+        ('cut-in-half.ZIP', _zip_bytes({'a.txt': 'hello world ' * 100})[:100]),
+    ],
+    ids=['text', 'truncated-uppercase-extension']
+)
 def test_complete_upload_refuses_zip_named_file_that_is_not_a_zip(tmp_path, name, data):
     _write(tmp_path, name, 1, 1, data)
 
@@ -196,13 +232,31 @@ def test_complete_upload_refuses_zip_named_file_that_is_not_a_zip(tmp_path, name
     assert (tmp_path / name).read_bytes() == data
 
 
-@pytest.mark.parametrize('entries, shown', [
-    ({'data': 'file', 'data/a.txt': 'in a folder'}, 'data'),
-    ({'data/a.txt': 'in a folder', 'data': 'file'}, 'data'),
-    ({'data': 'file', 'data/': ''}, 'data'),
-    ({'model/data': 'file', 'model/data/a.txt': 'in a folder'}, 'model/data'),
-    ({'./data': 'file', 'data//a.txt': 'in a folder'}, 'data'),
-], ids=['file-first', 'folder-first', 'folder-entry', 'nested', 'names-extract-normalizes'])
+@pytest.mark.parametrize(
+    'entries, shown', [
+        ({
+            'data': 'file',
+            'data/a.txt': 'in a folder'
+        }, 'data'),
+        ({
+            'data/a.txt': 'in a folder',
+            'data': 'file'
+        }, 'data'),
+        ({
+            'data': 'file',
+            'data/': ''
+        }, 'data'),
+        ({
+            'model/data': 'file',
+            'model/data/a.txt': 'in a folder'
+        }, 'model/data'),
+        ({
+            './data': 'file',
+            'data//a.txt': 'in a folder'
+        }, 'data'),
+    ],
+    ids=['file-first', 'folder-first', 'folder-entry', 'nested', 'names-extract-normalizes']
+)
 def test_complete_upload_refuses_zip_with_file_and_folder_of_one_name(tmp_path, entries, shown):
     _write(tmp_path, 'z.zip', 1, 1, _zip_bytes(entries))
 
@@ -213,12 +267,23 @@ def test_complete_upload_refuses_zip_with_file_and_folder_of_one_name(tmp_path, 
     assert _files_in(tmp_path) == ['z.zip']  # nothing unpacked
 
 
-@pytest.mark.parametrize('files, message', [
-    ({'data': b'plain file', 'z.zip': _zip_bytes({'data/a.txt': 'in a folder'})},
-     '"data" is a file in the uploaded files and a folder in zip file "z.zip"'),
-    ({'a.zip': _zip_bytes({'data': 'file'}), 'b.zip': _zip_bytes({'data/a.txt': 'in a folder'})},
-     '"data" is a file in zip file "a.zip" and a folder in zip file "b.zip"'),
-], ids=['uploaded-file-and-zip-folder', 'two-zips'])
+@pytest.mark.parametrize(
+    'files, message', [
+        (
+            {
+                'data': b'plain file',
+                'z.zip': _zip_bytes({'data/a.txt': 'in a folder'})
+            }, '"data" is a file in the uploaded files and a folder in zip file "z.zip"'
+        ),
+        (
+            {
+                'a.zip': _zip_bytes({'data': 'file'}),
+                'b.zip': _zip_bytes({'data/a.txt': 'in a folder'})
+            }, '"data" is a file in zip file "a.zip" and a folder in zip file "b.zip"'
+        ),
+    ],
+    ids=['uploaded-file-and-zip-folder', 'two-zips']
+)
 def test_complete_upload_refuses_file_and_folder_of_one_name_across_files(tmp_path, files, message):
     for name, data in files.items():
         _write(tmp_path, name, 1, 1, data)
@@ -237,11 +302,23 @@ def test_complete_upload_accepts_file_and_folder_with_different_names(tmp_path):
     assert names == ['a.txt', 'data.txt']
 
 
-@pytest.mark.parametrize('entries', [
-    {'data': 'file', 'data/a.txt': 'in a folder'},
-    {'data/a.txt': 'in a folder', 'data': 'file'},
-    {'data': 'file', 'data/': ''},
-], ids=['not-a-directory', 'is-a-directory', 'file-exists'])
+@pytest.mark.parametrize(
+    'entries', [
+        {
+            'data': 'file',
+            'data/a.txt': 'in a folder'
+        },
+        {
+            'data/a.txt': 'in a folder',
+            'data': 'file'
+        },
+        {
+            'data': 'file',
+            'data/': ''
+        },
+    ],
+    ids=['not-a-directory', 'is-a-directory', 'file-exists']
+)
 def test_extract_zip_files_refuses_file_and_folder_clash_without_server_path(tmp_path, entries):
     # check_zip_files refuses these. Names differing only in case reach extract_zip_files on a disk that ignores case.
     zip_path = tmp_path / 'z.zip'
@@ -255,6 +332,7 @@ def test_extract_zip_files_refuses_file_and_folder_clash_without_server_path(tmp
 
 
 # Limits and refusals added after review
+
 
 def test_get_uploads_dir_rejects_non_canonical_uuid(tmp_path):
     with pytest.raises(ValueError, match='Invalid forActionId'):
@@ -271,10 +349,18 @@ def test_write_chunk_rejects_long_file_name(tmp_path):
         _write(tmp_path, 'a' * (uploads.MAX_NAME_BYTES + 1), 1, 1, b'x')
 
 
-@pytest.mark.parametrize('files', [
-    [{'name': 'a.txt', 'numChunks': uploads.MAX_CHUNKS + 1}],
-    [{'name': f'{i}.txt', 'numChunks': 1} for i in range(uploads.MAX_FILES + 1)],
-])
+@pytest.mark.parametrize(
+    'files', [
+        [{
+            'name': 'a.txt',
+            'numChunks': uploads.MAX_CHUNKS + 1
+        }],
+        [{
+            'name': f'{i}.txt',
+            'numChunks': 1
+        } for i in range(uploads.MAX_FILES + 1)],
+    ]
+)
 def test_complete_upload_rejects_over_limit_requests(tmp_path, files):
     with pytest.raises(ValueError):
         uploads.complete_upload(tmp_path, files)
@@ -325,7 +411,13 @@ def test_complete_upload_refuses_encrypted_zip_before_unpacking_any(tmp_path):
 
     with pytest.raises(ValueError, match='encrypted'):
         uploads.complete_upload(
-            tmp_path, [{'name': 'good.zip', 'numChunks': 1}, {'name': 'secret.zip', 'numChunks': 1}]
+            tmp_path, [{
+                'name': 'good.zip',
+                'numChunks': 1
+            }, {
+                'name': 'secret.zip',
+                'numChunks': 1
+            }]
         )
 
     # Neither zip was unpacked

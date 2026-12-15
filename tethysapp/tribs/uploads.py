@@ -146,8 +146,8 @@ def complete_upload(upload_dir, files):
 
     # Check every piece is present before changing anything, so a failed check can be retried after re-sending.
     missing = [
-        f'{name} #{i}' for name, num_chunks in expected.items() for i in range(1, num_chunks + 1)
-        if not chunk_path(upload_dir, name, i).is_file()
+        f'{name} #{i}' for name, num_chunks in expected.items()
+        for i in range(1, num_chunks + 1) if not chunk_path(upload_dir, name, i).is_file()
     ]
     if missing:
         listed = ', '.join(missing[:MAX_MISSING_LISTED])
@@ -215,7 +215,7 @@ def check_zip_files(uploaded_files, target_dir):
     target_path = os.path.abspath(target_dir)
     # For each path that unpacking makes a file or a folder (a tuple of names under target_dir), the zip it comes from,
     # or None for an uploaded file
-    file_sources = {(Path(uploaded).name,): None for uploaded in uploaded_files}
+    file_sources = {(Path(uploaded).name, ): None for uploaded in uploaded_files}
     folder_sources = {}
     for uploaded in uploaded_files:
         name = Path(uploaded).name

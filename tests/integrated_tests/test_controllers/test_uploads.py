@@ -79,7 +79,10 @@ def _post_chunk(headers, action_id, file_name='a.txt', curr=1, num=1, data=b'hel
 def _post_complete(headers, action_id, files, project_id=PROJECT_ID):
     request = APIRequestFactory().post(
         f'/apps/tribs/project/{project_id}/upload/complete/',
-        json.dumps({'forActionId': action_id, 'files': files}),
+        json.dumps({
+            'forActionId': action_id,
+            'files': files
+        }),
         content_type='application/json',
         **headers,
     )
@@ -145,13 +148,24 @@ async def test_routed_request_passes_csrf_and_completes(
 
     chunk = await client.post(
         f'/project/{PROJECT_ID}/upload/chunk/',
-        {'forActionId': action_id, 'fileName': 'a.txt', 'currChunk': 1, 'numChunks': 1,
-         'chunk': SimpleUploadedFile('blob', b'hi')},
+        {
+            'forActionId': action_id,
+            'fileName': 'a.txt',
+            'currChunk': 1,
+            'numChunks': 1,
+            'chunk': SimpleUploadedFile('blob', b'hi')
+        },
         **headers,
     )
     complete = await client.post(
         f'/project/{PROJECT_ID}/upload/complete/',
-        {'forActionId': action_id, 'files': [{'name': 'a.txt', 'numChunks': 1}]},
+        {
+            'forActionId': action_id,
+            'files': [{
+                'name': 'a.txt',
+                'numChunks': 1
+            }]
+        },
         content_type='application/json',
         **headers,
     )
@@ -198,11 +212,13 @@ def test_users_without_project_access_are_refused(auth_header, workspace, access
     assert not (workspace / 'uploads').exists()
 
 
-@pytest.mark.parametrize('project_id, action_id', [
-    (PROJECT_ID, '../../etc'),
-    (PROJECT_ID, ''),
-    ('../..', str(uuid.uuid4())),
-])
+@pytest.mark.parametrize(
+    'project_id, action_id', [
+        (PROJECT_ID, '../../etc'),
+        (PROJECT_ID, ''),
+        ('../..', str(uuid.uuid4())),
+    ]
+)
 def test_non_uuid_ids_are_refused(auth_header, workspace, access, project_id, action_id):
     response = _post_chunk(auth_header, action_id, project_id=project_id)
 
@@ -222,7 +238,12 @@ def test_unsafe_file_name_is_refused(auth_header, workspace, access):
 def test_missing_chunk_field_is_refused(auth_header, workspace, access):
     request = APIRequestFactory().post(
         f'/apps/tribs/project/{PROJECT_ID}/upload/chunk/',
-        {'forActionId': str(uuid.uuid4()), 'fileName': 'a.txt', 'currChunk': 1, 'numChunks': 1},
+        {
+            'forActionId': str(uuid.uuid4()),
+            'fileName': 'a.txt',
+            'currChunk': 1,
+            'numChunks': 1
+        },
         format='multipart',
         **auth_header,
     )
@@ -243,8 +264,10 @@ def test_oversized_chunk_is_refused(auth_header, workspace, access, mocker):
 
 def test_non_object_json_body_is_refused(auth_header, workspace, access):
     request = APIRequestFactory().post(
-        f'/apps/tribs/project/{PROJECT_ID}/upload/complete/', json.dumps(['a.txt']),
-        content_type='application/json', **auth_header,
+        f'/apps/tribs/project/{PROJECT_ID}/upload/complete/',
+        json.dumps(['a.txt']),
+        content_type='application/json',
+        **auth_header,
     )
     response = _upload_complete(request, resource_id=PROJECT_ID)
 

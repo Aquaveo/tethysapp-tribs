@@ -123,9 +123,8 @@ def _upload_complete(request, resource_id):
 
 # login_required=False: Tethys' login check is session based and would redirect a token request to the login page.
 # The DRF views authenticate the token and refuse anonymous requests with 401 instead.
-upload_chunk = controller(
-    name='project_upload_chunk', url='project/{resource_id}/upload/chunk', login_required=False
-)(_off_shared_thread(_upload_chunk))
+upload_chunk = controller(name='project_upload_chunk', url='project/{resource_id}/upload/chunk',
+                          login_required=False)(_off_shared_thread(_upload_chunk))
 
 upload_complete = controller(
     name='project_upload_complete', url='project/{resource_id}/upload/complete', login_required=False
