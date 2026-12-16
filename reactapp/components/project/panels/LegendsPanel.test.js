@@ -1,6 +1,5 @@
 import userEvent from "@testing-library/user-event";
 import { render, screen } from "@testing-library/react";
-import { select } from "react-select-event";
 
 import { GraphicsWindowVisualsContext, LegendsContext, LegendsProvider, LegendsRegistryContext } from "react-tethys/context";
 import { makeMrfDataset, makeStaticMesh } from "config/tests/mocks/meshMock";
@@ -76,7 +75,8 @@ it("passes a chosen ramp to the context and to the entry's callback", async () =
   const onColorRampChange = jest.fn();
   const entry = meshEntry({ onColorRampChange });
   renderPanel({ legends: { [entry.id]: entry } });
-  await select(screen.getByLabelText("Color ramp"), "Viridis", { container: document.body });
+  await userEvent.click(screen.getByRole("button", { name: "Change color ramp" }));
+  await userEvent.click(screen.getByRole("menuitemradio", { name: "Viridis" }));
   expect(visuals.setColorRamp).toHaveBeenCalledWith(entry.dataset.id, "viridis");
   expect(onColorRampChange).toHaveBeenCalledWith("viridis");
 });

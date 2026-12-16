@@ -59,13 +59,15 @@ function makeDataSource(dataset) {
 const bytes = (dataSource, node, dataset) => dataSource.features[`point_${node} [${dataset.id}]`].point.color?.toBytes();
 
 function layerTree(
-  dataset, { selected = "Nwt_mm", meshClockTime = null, colorRamps = {}, visible = true, columns = {} } = {}
+  dataset,
+  { selected = "Nwt_mm", meshClockTime = null, colorRamps = {}, colorScales = {}, visible = true, columns = {} } = {}
 ) {
   const value = {
     visibleObjects: { [projectId]: visible ? [dataset.id] : [] },
     visibleCZMLObject: { [dataset.id]: selected },
     meshClockTime,
     colorRamps,
+    colorScales,
     columns,
   };
   return (
@@ -145,6 +147,30 @@ describe("value layers", () => {
     expect(screen.getAllByTestId("czml")).toHaveLength(1);
     expect(Object.keys(mockSources)).toEqual(["/media/" + dataset.viz.url[0]]);
     expect(mockSources["/media/" + dataset.viz.url[0]].data).toBe(loaded.data);
+  });
+
+  it("recolors with a newly picked color scale: its type, its range and a reversed ramp", () => {
+    const dataset = makeValueLayer();
+    const at = { meshClockTime: T0 + 2.5 * HOUR }; // node 42 = 50 of 0..100
+    const { dataSource, rerenderWith } = renderLoaded(dataset, at);
+    const scaled = (setting) => rerenderWith({ ...at, colorScales: { [dataset.id]: { Nwt_mm: setting } } });
+    scaled({ type: "sqrt" });
+    expect(bytes(dataSource, 42, dataset)).toEqual([75, 75, 255, 255]); // the square root of a half up the ramp
+    scaled({ type: "linear", max: 50 });
+    expect(bytes(dataSource, 42, dataset)).toEqual(BLUE); // at the typed maximum
+    scaled({ type: "linear", reversed: true });
+    rerenderWith({ meshClockTime: T0 + 3 * HOUR, colorScales: { [dataset.id]: { Nwt_mm: { reversed: true } } } });
+    expect(bytes(dataSource, 42, dataset)).toEqual(WHITE); // the maximum, on the ramp run backwards
+  });
+
+  it("gives zero a color of its own on a log scale, which starts at the smallest value above zero", () => {
+    const dataset = makeValueLayer();
+    const colorScales = { [dataset.id]: { Nwt_mm: { type: "log" } } };
+    const { dataSource, rerenderWith } = renderLoaded(dataset, { colorScales });
+    expect(bytes(dataSource, 42, dataset)).toEqual([225, 225, 225, 255]); // 0
+    expect(bytes(dataSource, 1656, dataset)).toEqual(BLUE); // 100, the maximum
+    rerenderWith({ colorScales, meshClockTime: T0 + 2.5 * HOUR });
+    expect(bytes(dataSource, 42, dataset)).toEqual(WHITE); // 50, the smallest value above zero
   });
 
   it("shows the features without colors when there are no values for the selected variable", () => {
@@ -289,7 +315,7 @@ describe("3D columns of node output", () => {
       values: makeLayerValues(dataset.id, "Nwt_mm"),
       row: 1,
       rampName: "viridis",
-      variable: dataset.viz.variables[0],
+      colorScale: expect.objectContaining({ type: "linear", min: 0, max: 100 }),
       scale: 2,
     }));
   });
@@ -318,12 +344,12 @@ describe("3D columns of node output", () => {
     mockLoadingUrls = [srfUrl];
     rerenderWith({ columns, selected: "Srf_mm" });
     expect(mockColumns.values.variable).toBe("Nwt_mm");
-    expect(mockColumns.variable).toBe(dataset.viz.variables[0]); // with the range its values belong to
+    expect(mockColumns.colorScale).toMatchObject({ min: 0, max: 100 }); // with the range its values belong to
     mockLoadingUrls = [];
     mockValuesByUrl[srfUrl] = srfValues;
     rerenderWith({ columns, selected: "Srf_mm" });
     expect(mockColumns.values.variable).toBe("Srf_mm");
-    expect(mockColumns.variable).toBe(dataset.viz.variables[1]);
+    expect(mockColumns.colorScale).toMatchObject({ min: 0, max: 1 }); // Srf_mm: one value, 0
   });
 
   it("drops the columns' values when those of the selected variable cannot be loaded", () => {
@@ -335,8 +361,15 @@ describe("3D columns of node output", () => {
     expect(mockColumns.values).toBeNull();
   });
 
-  it("draws no columns for outlet or basin output", () => {
+  it("draws the columns of outlet output too, and gives them the extent of the layer to size a lone outlet", () => {
     const dataset = { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" };
+    renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
+    expect(screen.getByTestId("columns")).toHaveAttribute("data-show", "true");
+    expect(mockColumns.extent).toEqual(dataset.viz.extent);
+  });
+
+  it("draws no columns for basin output", () => {
+    const dataset = { ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" };
     renderLoaded(dataset, { columns: { [dataset.id]: { enabled: true, scale: 1 } } });
     expect(screen.queryByTestId("columns")).not.toBeInTheDocument();
   });
@@ -380,5 +413,24 @@ describe("CZML written with its colors", () => {
     const source = screen.getByTestId("czml");
     expect(source).toHaveAttribute("data-url", "/media/" + dataset.viz.url[1]);
     expect(source).toHaveAttribute("data-show", "true");
+  });
+
+  it("does not load a document before its layer is shown: station data can be a document of over 100 MB", () => {
+    const dataset = makeMrfDataset();
+    const { rerender } = render(layerTree(dataset, { selected: "MDGW", visible: false }));
+    expect(screen.queryByTestId("czml")).not.toBeInTheDocument();
+    rerender(layerTree(dataset, { selected: DO_NOT_SET_LAYER })); // on the map, but with no layer selected
+    expect(screen.queryByTestId("czml")).not.toBeInTheDocument();
+    rerender(layerTree(dataset, { selected: "MDGW" }));
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-url", "/media/" + dataset.viz.url[1]);
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-show", "true");
+  });
+
+  it("keeps the document of a layer that was shown while it is hidden, so it comes back at once", () => {
+    const dataset = makeMrfDataset();
+    const { rerender } = render(layerTree(dataset, { selected: "MDGW" }));
+    rerender(layerTree(dataset, { selected: DO_NOT_SET_LAYER, visible: false }));
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-url", "/media/" + dataset.viz.url[1]);
+    expect(screen.getByTestId("czml")).toHaveAttribute("data-show", "false");
   });
 });

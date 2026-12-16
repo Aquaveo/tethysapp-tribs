@@ -9,8 +9,8 @@ import { LegendsRegistryContext } from "react-tethys/context";
  * The tree item that renders the layer calls this with the same props it would give a legend: the dataset, the
  * layer/variable name (`uniqueId`), the legend image urls and time step of the current glTF time step, the
  * variable (label, units, range) and the realization name. `order` is the entry's sort key in project-tree
- * order (see lib/legends.js). `onColorRampChange` and `onColumnsChange` are kept in refs so a new callback identity
- * never re-registers.
+ * order (see lib/legends.js). `onColorRampChange`, `onColorScalesChange` and `onColumnsChange` are kept in refs so a new
+ * callback identity never re-registers.
  */
 export default function useLegendEntry({
   id,
@@ -23,12 +23,16 @@ export default function useLegendEntry({
   variable,
   realizationName,
   onColorRampChange,
+  onColorScalesChange,
   onColumnsChange,
 }) {
   const { registerLegend, unregisterLegend } = useContext(LegendsRegistryContext);
   const rampCallbackRef = useRef(onColorRampChange);
   rampCallbackRef.current = onColorRampChange;
   const forwardRampChange = useCallback((rampName) => rampCallbackRef.current?.(rampName), []);
+  const scalesCallbackRef = useRef(onColorScalesChange);
+  scalesCallbackRef.current = onColorScalesChange;
+  const forwardScalesChange = useCallback((settings) => scalesCallbackRef.current?.(settings), []);
   const columnsCallbackRef = useRef(onColumnsChange);
   columnsCallbackRef.current = onColumnsChange;
   const forwardColumnsChange = useCallback((setting) => columnsCallbackRef.current?.(setting), []);
@@ -53,6 +57,7 @@ export default function useLegendEntry({
       variable,
       realizationName,
       onColorRampChange: forwardRampChange,
+      onColorScalesChange: forwardScalesChange,
       onColumnsChange: forwardColumnsChange,
     });
   }, [
@@ -66,6 +71,7 @@ export default function useLegendEntry({
     variable,
     realizationName,
     forwardRampChange,
+    forwardScalesChange,
     forwardColumnsChange,
     registerLegend,
   ]);

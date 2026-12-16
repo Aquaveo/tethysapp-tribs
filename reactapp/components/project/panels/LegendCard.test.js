@@ -1,6 +1,6 @@
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { select } from "react-select-event";
 
 import { GraphicsWindowVisualsContext } from "react-tethys/context";
@@ -22,10 +22,20 @@ jest.mock("hooks/useLayerValues", () => ({
   default: (url) => (url ? mockLayerValues : null),
 }));
 
+// The ramp is picked from the menu of the small button at the bar's right, where the one in use is checked
+const rampName = () => screen.getByRole("menuitemradio", { checked: true }).textContent.replace(" (default)", "");
+const rampButton = () => screen.getByRole("button", { name: "Change color ramp" });
+const pickRamp = async (label) => {
+  await userEvent.click(rampButton());
+  await userEvent.click(screen.getByRole("menuitemradio", { name: label }));
+};
+
 function renderCard({
-  dataset, colorRamps = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null, columns = {},
-  ...props
+  dataset, colorRamps = {}, colorScales = {}, meshClockTime = null, selectedCZMLPoint = null, pinnedCell = null,
+  columns = {}, ...props
 }) {
+  const setColorScale = jest.fn();
+  const onColorScalesChange = jest.fn();
   const setColorRamp = jest.fn();
   const setCZMLLayer = jest.fn();
   const setActiveTimeSeries = jest.fn();
@@ -35,19 +45,23 @@ function renderCard({
   const utils = render(
     <GraphicsWindowVisualsContext.Provider
       value={{
-        colorRamps, setColorRamp, meshClockTime, selectedCZMLPoint, pinnedCell, setCZMLLayer, setActiveTimeSeries,
-        columns, setColumns,
+        colorRamps, setColorRamp, colorScales, setColorScale, meshClockTime, selectedCZMLPoint, pinnedCell,
+        setCZMLLayer, setActiveTimeSeries, columns, setColumns,
       }}
     >
       <LegendCard
         dataset={dataset}
         onColorRampChange={onColorRampChange}
+        onColorScalesChange={onColorScalesChange}
         onColumnsChange={onColumnsChange}
         {...props}
       />
     </GraphicsWindowVisualsContext.Provider>
   );
-  return { ...utils, setColorRamp, onColorRampChange, setCZMLLayer, setActiveTimeSeries, setColumns, onColumnsChange };
+  return {
+    ...utils, setColorRamp, onColorRampChange, setColorScale, onColorScalesChange, setCZMLLayer, setActiveTimeSeries,
+    setColumns, onColumnsChange,
+  };
 }
 
 beforeEach(() => {
@@ -55,9 +69,28 @@ beforeEach(() => {
   mockLayerValues = null;
 });
 
-it("shows the legend image drawn with the files for the default ramp, with the time step subtitle", () => {
+it("draws the bar for a mesh on its default ramp too, over the variable's range, with the time step subtitle", () => {
   const dataset = makeTimeSeriesMesh();
-  const variable = dataset.viz.variables[0];
+  const variable = dataset.viz.variables[0]; // Mu: 0 .. 10
+  renderCard({
+    dataset,
+    uniqueId: "Mu",
+    legendUrls: [variable.timesteps[1].legend],
+    subtitle: variable.timesteps[1].time,
+    variable,
+  });
+  expect(screen.getByTestId("gltf-legend")).toBeInTheDocument();
+  expect(screen.getAllByTestId("gltf-legend-tick").map((el) => el.textContent)).toEqual([
+    "0.00", "2.50", "5.00", "7.50", "10.00",
+  ]);
+  expect(screen.queryByRole("img", { name: /Legend$/ })).not.toBeInTheDocument(); // not the image written with the files
+  expect(screen.getByTestId("legend-subtitle")).toHaveTextContent("UTC");
+  expect(rampName()).toBe("Topo Atlas");
+});
+
+it("keeps the legend image written with the files for a mesh without a known range on its default ramp", () => {
+  const dataset = makeTimeSeriesMesh();
+  const variable = { ...dataset.viz.variables[0], min: undefined, max: undefined }; // visualized before min/max
   renderCard({
     dataset,
     uniqueId: "Mu",
@@ -66,9 +99,9 @@ it("shows the legend image drawn with the files for the default ramp, with the t
     variable,
   });
   expect(screen.getByRole("img")).toHaveAttribute("src", "/media/" + variable.timesteps[1].legend);
-  expect(screen.getByTestId("legend-subtitle")).toHaveTextContent("UTC");
   expect(screen.queryByTestId("gltf-legend")).not.toBeInTheDocument();
-  expect(screen.getByText("Topo Atlas (default)")).toBeInTheDocument();
+  expect(screen.queryByTestId("legend-scale-name")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Advanced settings" })).not.toBeInTheDocument();
 });
 
 it("draws its own legend for the ramp saved on the dataset, over the variable's range", () => {
@@ -80,7 +113,7 @@ it("draws its own legend for the ramp saved on the dataset, over the variable's 
   expect(screen.getAllByTestId("gltf-legend-tick").map((el) => el.textContent)).toEqual([
     "1.50", "2.00", "2.50", "3.00", "3.50",
   ]);
-  expect(screen.getByText("Viridis")).toBeInTheDocument();
+  expect(rampName()).toBe("Viridis");
 });
 
 it("points out the value of the cell pinned on the map, on the bar and in words", () => {
@@ -108,7 +141,7 @@ it("lets the ramp chosen in this session override the saved one, and copes with 
   const dataset = { ...makeStaticMesh(), attributes: { color_ramp: "viridis" } };
   const variable = { ...dataset.viz.variables[0], min: undefined, max: undefined }; // generated before min/max
   renderCard({ dataset, uniqueId: dataset.id, variable, colorRamps: { [dataset.id]: "turbo" } });
-  expect(screen.getByText("Turbo")).toBeInTheDocument();
+  expect(rampName()).toBe("Turbo");
   expect(screen.queryAllByTestId("gltf-legend-tick")).toHaveLength(0);
   expect(screen.getByTestId("gltf-legend-note")).toBeInTheDocument();
 });
@@ -120,20 +153,19 @@ it("applies a newly chosen ramp right away and saves it on the dataset", async (
     uniqueId: dataset.id,
     variable: dataset.viz.variables[0],
   });
-  // The menu is portaled to document.body so the side panel does not clip it. (Not wrapped in act: the helper
-  // waits for the menu, and an outer act would hold back the DOM updates it waits for.)
-  await select(screen.getByLabelText("Color ramp"), "Plasma", { container: document.body });
+  await pickRamp("Plasma");
   expect(setColorRamp).toHaveBeenCalledWith(dataset.id, "plasma");
   expect(onColorRampChange).toHaveBeenCalledWith("plasma");
 });
 
 describe("value layers (node, outlet and basin output)", () => {
-  it("offers the ramp selector with white-blue as the default and draws the legend over the variable's range", () => {
+  it("offers the ramp picker with white-blue as the default and draws the legend over the variable's range", async () => {
     const dataset = makeValueLayer(); // Nwt_mm: 0 .. 100 mm
     renderCard({ dataset, uniqueId: "Nwt_mm" });
-    expect(screen.getByLabelText("Color ramp")).toBeInTheDocument();
-    expect(screen.getByText("White-Blue (default)")).toBeInTheDocument();
-    expect(screen.queryByText("Topo Atlas (default)")).not.toBeInTheDocument();
+    expect(rampName()).toBe("White-Blue");
+    await userEvent.click(rampButton());
+    expect(screen.getByRole("menuitemradio", { name: "White-Blue (default)" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("menuitemradio", { name: "Topo Atlas (default)" })).not.toBeInTheDocument();
     expect(screen.queryByRole("img", { name: /Legend$/ })).not.toBeInTheDocument(); // no PNG
     expect(screen.getAllByTestId("gltf-legend-tick").map((el) => el.textContent)).toEqual([
       "0.00", "25.00", "50.00", "75.00", "100.00",
@@ -145,14 +177,14 @@ describe("value layers (node, outlet and basin output)", () => {
   it("draws the legend with the ramp saved on the dataset", () => {
     const dataset = { ...makeValueLayer(), attributes: { color_ramp: "viridis" } };
     renderCard({ dataset, uniqueId: "Nwt_mm" });
-    expect(screen.getByText("Viridis")).toBeInTheDocument();
+    expect(rampName()).toBe("Viridis");
     expect(screen.getByTestId("gltf-legend")).toBeInTheDocument();
   });
 
   it("applies a newly chosen ramp right away and saves it on the dataset", async () => {
     const dataset = makeValueLayer();
     const { setColorRamp, onColorRampChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
-    await select(screen.getByLabelText("Color ramp"), "Plasma", { container: document.body });
+    await pickRamp("Plasma");
     expect(setColorRamp).toHaveBeenCalledWith(dataset.id, "plasma");
     expect(onColorRampChange).toHaveBeenCalledWith("plasma");
   });
@@ -240,7 +272,7 @@ describe("value layers (node, outlet and basin output)", () => {
   });
 });
 
-it("offers no ramp selector for other visualization types", () => {
+it("offers no ramp picker for other visualization types", () => {
   const dataset = {
     ...makeStaticMesh(),
     // WMS viz carries one endpoint string as its url, not a list of layer files
@@ -251,7 +283,7 @@ it("offers no ramp selector for other visualization types", () => {
     },
   };
   renderCard({ dataset, uniqueId: dataset.id });
-  expect(screen.queryByLabelText("Color ramp")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Change color ramp" })).not.toBeInTheDocument();
   expect(screen.getByRole("img")).toBeInTheDocument();
 });
 
@@ -291,10 +323,10 @@ describe("legend layout", () => {
     expect(screen.getByTestId("legend-realization")).toHaveTextContent("Run 1");
     expect(screen.getByTestId("legend-owner")).toHaveTextContent("Basin Averages");
     expect(screen.getByTestId("legend-owner")).not.toHaveTextContent("Run 1");
-    expect(screen.getByTestId("legend-units")).toHaveStyle({ textAlign: "center" });
+    expect(screen.getByTestId("legend-scale-line")).toHaveStyle({ justifyContent: "center" }); // units alone
     expect(screen.getByTestId("legend-variable")).toHaveTextContent("Depth to Groundwater");
     expect(screen.getByTestId("legend-units")).toHaveTextContent("m");
-    expect(screen.queryByLabelText("Color ramp")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change color ramp" })).not.toBeInTheDocument();
   });
 
   it("falls back to the layer name and header units for CZML output without labels", () => {
@@ -340,7 +372,8 @@ describe("picking the variable on the legend", () => {
   it("shows the variable the legend is for in a picker of the layer's variables", () => {
     const dataset = makeValueLayer(); // Nwt_mm and Srf_mm
     renderCard({ dataset, uniqueId: "Nwt_mm" });
-    expect(screen.getByLabelText("Variable")).toBeInTheDocument();
+    expect(screen.getByLabelText("Variable")).toBeInTheDocument(); // named for screen readers
+    expect(screen.queryByText("Variable")).not.toBeInTheDocument(); // without a label written above it
     expect(screen.getByTestId("legend-variable")).toHaveTextContent("Nwt");
   });
 
@@ -371,13 +404,396 @@ describe("picking the variable on the legend", () => {
   });
 });
 
+describe("color scale", () => {
+  const tickLabels = () => screen.getAllByTestId("gltf-legend-tick").map((el) => el.textContent);
+  const scaleSelect = () => screen.getByLabelText("Scale");
+
+  it("offers the scale, its range and the reversed ramp for a value layer, linear over the data by default", async () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" }); // 0 .. 100 mm
+    await userEvent.click(rampButton()); // "Reverse" is in the ramp menu
+    expect(scaleSelect()).toHaveValue("linear");
+    expect(screen.getByLabelText("Min")).toHaveValue("0");
+    expect(screen.getByLabelText("Max")).toHaveValue("100");
+    expect(screen.getByLabelText("Reverse")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+  });
+
+  it("starts a rate that is never negative on a square root scale", () => {
+    const layer = makeValueLayer();
+    const [first, ...others] = layer.viz.variables;
+    const dataset = { ...layer, viz: { ...layer.viz, variables: [{ ...first, units: "mm/hr" }, ...others] } };
+    renderCard({ dataset, uniqueId: "Nwt_mm" });
+    expect(scaleSelect()).toHaveValue("sqrt");
+  });
+
+  it("applies a newly picked scale right away and saves it with those of the dataset's other variables", async () => {
+    const dataset = { ...makeValueLayer(), attributes: { color_scales: { Srf_mm: { type: "sqrt" } } } };
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.selectOptions(scaleSelect(), "Log");
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { type: "log" });
+    expect(onColorScalesChange).toHaveBeenCalledWith({ Srf_mm: { type: "sqrt" }, Nwt_mm: { type: "log" } });
+  });
+
+  it("draws the legend by the scale of this session, over the one saved on the dataset", () => {
+    const dataset = { ...makeValueLayer(), attributes: { color_scales: { Nwt_mm: { type: "sqrt" } } } };
+    const { unmount } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    expect(tickLabels()).toEqual(["0.00", "6.25", "25.00", "56.25", "100.00"]);
+    unmount();
+    renderCard({ dataset, uniqueId: "Nwt_mm", colorScales: { [dataset.id]: { Nwt_mm: { type: "linear", max: 40 } } } });
+    expect(tickLabels()).toEqual(["0.00", "10.00", "20.00", "30.00", "40.00"]);
+    expect(screen.getByLabelText("Max")).toHaveValue("40");
+    expect(screen.getByRole("button", { name: "Reset" })).toBeEnabled();
+  });
+
+  it("takes a typed minimum and maximum when the input is left or Enter is pressed", async () => {
+    const dataset = makeValueLayer();
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "40{Enter}");
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { max: 40 });
+    expect(onColorScalesChange).toHaveBeenLastCalledWith({ Nwt_mm: { max: 40 } });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "2.5");
+    await userEvent.tab();
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { min: 2.5 });
+  });
+
+  it("refuses an end that leaves no range, or is not a number, and says why", async () => {
+    const { setColorScale } = renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "100{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Min must be below max.");
+    expect(screen.getByLabelText("Min")).toHaveValue("0"); // back to the end in use
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "lots{Enter}");
+    expect(screen.getByText("Type a number.")).toBeInTheDocument();
+    expect(setColorScale).not.toHaveBeenCalled();
+  });
+
+  it("gives a typed end back to the data when its input is emptied, and both with Reset", async () => {
+    const dataset = makeValueLayer();
+    const colorScales = { [dataset.id]: { Nwt_mm: { type: "sqrt", min: 5, max: 40 } } };
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.tab();
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { type: "sqrt", max: 40 });
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(setColorScale).toHaveBeenLastCalledWith(dataset.id, "Nwt_mm", { type: "sqrt" });
+  });
+
+  it("shows the end in use again, and saves nothing, when an input is emptied or retyped without a change", async () => {
+    const dataset = makeValueLayer();
+    const colorScales = { [dataset.id]: { Nwt_mm: { max: 40 } } };
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.clear(screen.getByLabelText("Min")); // the data's end: nothing to give back
+    await userEvent.tab();
+    expect(screen.getByLabelText("Min")).toHaveValue("0");
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "40.0{Enter}");
+    expect(screen.getByLabelText("Max")).toHaveValue("40");
+    expect(setColorScale).not.toHaveBeenCalled();
+  });
+
+  it("does not keep a typed end the picked scale cannot use", async () => {
+    const dataset = makeValueLayer();
+    mockLayerValues = makeLayerValues(dataset.id, "Nwt_mm"); // smallest value above zero: 50
+    const colorScales = { [dataset.id]: { Nwt_mm: { type: "linear", max: 20 } } }; // under the log floor
+    const { setColorScale, onColorScalesChange } = renderCard({ dataset, uniqueId: "Nwt_mm", colorScales });
+    await userEvent.selectOptions(scaleSelect(), "Log");
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { type: "log" });
+    expect(onColorScalesChange).toHaveBeenCalledWith({ Nwt_mm: { type: "log" } });
+  });
+
+  it("drops the message of a refused entry when the range changes", async () => {
+    const dataset = makeValueLayer();
+    const { rerender } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "100{Enter}");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    rerender(
+      <GraphicsWindowVisualsContext.Provider value={{ colorScales: { [dataset.id]: { Nwt_mm: { min: 10 } } } }}>
+        <LegendCard dataset={dataset} uniqueId="Nwt_mm" />
+      </GraphicsWindowVisualsContext.Provider>
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Min")).toHaveValue("10");
+  });
+
+  it("reverses the ramp from the switch", async () => {
+    const dataset = makeValueLayer();
+    const { setColorScale } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    await userEvent.click(rampButton());
+    await userEvent.click(screen.getByLabelText("Reverse"));
+    expect(setColorScale).toHaveBeenCalledWith(dataset.id, "Nwt_mm", { reversed: true });
+    expect(rampButton()).toHaveAttribute("aria-expanded", "true"); // the menu stays open, to see the bar turn round
+  });
+
+  it("starts a log scale at the smallest value above zero the layer has, with a swatch for zero", () => {
+    const dataset = makeValueLayer();
+    mockLayerValues = makeLayerValues(dataset.id, "Nwt_mm"); // 0, 50 and 100
+    renderCard({ dataset, uniqueId: "Nwt_mm", colorScales: { [dataset.id]: { Nwt_mm: { type: "log" } } } });
+    expect(screen.getByLabelText("Min")).toHaveValue("50");
+    expect(screen.getByTestId("gltf-legend-zero")).toBeInTheDocument();
+  });
+
+  it("does not offer log for a variable with negative values, and refuses a log minimum at zero", async () => {
+    const dataset = makeTimeSeriesMesh();
+    const negative = { ...dataset.viz.variables[1], min: -1.5 };
+    const { unmount } = renderCard({ dataset, uniqueId: "Nwt", variable: negative });
+    expect(Array.from(scaleSelect().options).map((option) => option.value)).toEqual(["linear", "sqrt"]);
+    unmount();
+    const layer = makeValueLayer();
+    renderCard({ dataset: layer, uniqueId: "Nwt_mm", colorScales: { [layer.id]: { Nwt_mm: { type: "log" } } } });
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "0{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("A log scale needs a value above zero.");
+  });
+
+  it("draws the bar of a mesh on its default ramp by its scale: plain, or with another type and a reversed ramp", () => {
+    const dataset = makeTimeSeriesMesh();
+    const variable = dataset.viz.variables[1]; // Nwt: 1.5 .. 3.5
+    const props = { dataset, uniqueId: "Nwt", legendUrls: [variable.timesteps[0].legend], variable };
+    const { unmount } = renderCard(props);
+    expect(scaleSelect()).toHaveValue("linear");
+    expect(tickLabels()).toEqual(["1.50", "2.00", "2.50", "3.00", "3.50"]);
+    const plainStops = screen.getAllByTestId("gltf-legend-stop").map((stop) => stop.getAttribute("stop-color"));
+    unmount();
+    renderCard({ ...props, colorScales: { [dataset.id]: { Nwt: { type: "sqrt", reversed: true } } } });
+    expect(tickLabels()).toEqual(["1.50", "1.63", "2.00", "2.63", "3.50"]);
+    expect(screen.getAllByTestId("gltf-legend-stop").map((stop) => stop.getAttribute("stop-color"))).toEqual(
+      [...plainStops].reverse()
+    );
+    expect(screen.queryByRole("img", { name: /Legend$/ })).not.toBeInTheDocument();
+  });
+
+  it("drops the message of a refused entry when another variable is shown, with the same end too", async () => {
+    const dataset = makeValueLayer();
+    const { rerender } = renderCard({ dataset, uniqueId: "Nwt_mm" }); // 0 .. 100
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "lots{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Type a number.");
+    rerender(
+      <GraphicsWindowVisualsContext.Provider value={{}}>
+        <LegendCard dataset={dataset} uniqueId="Srf_mm" />
+      </GraphicsWindowVisualsContext.Provider>
+    );
+    expect(screen.getByLabelText("Min")).toHaveValue("0"); // 0 .. 1: the same minimum
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("drops the message when another scale is picked or the range is reset, though the end stays the same", async () => {
+    const dataset = makeValueLayer();
+    const card = (colorScales) => (
+      <GraphicsWindowVisualsContext.Provider value={{ colorScales }}>
+        <LegendCard dataset={dataset} uniqueId="Nwt_mm" />
+      </GraphicsWindowVisualsContext.Provider>
+    );
+    const refuseMin = async () => {
+      await userEvent.clear(screen.getByLabelText("Min"));
+      await userEvent.type(screen.getByLabelText("Min"), "lots{Enter}");
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    };
+    const { rerender } = render(card({ [dataset.id]: { Nwt_mm: { max: 50 } } }));
+    await refuseMin();
+    rerender(card({ [dataset.id]: { Nwt_mm: { max: 50, type: "sqrt" } } })); // the minimum is still 0
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Reset pressed straight from an entry that cannot be used: leaving the input refuses the entry, and the reset
+    // drops the message though the minimum is no other than before
+    await userEvent.clear(screen.getByLabelText("Min"));
+    await userEvent.type(screen.getByLabelText("Min"), "lots");
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByLabelText("Min")).toHaveValue("0");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("drops the message as soon as its input is typed in again", async () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    await userEvent.clear(screen.getByLabelText("Max"));
+    await userEvent.type(screen.getByLabelText("Max"), "lots{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Type a number.");
+    await userEvent.type(screen.getByLabelText("Max"), "5");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("has no scale controls for a variable without a range, or a layer that is not colored in the browser", () => {
+    const dataset = makeTimeSeriesMesh();
+    const { unmount } = renderCard({ dataset, uniqueId: "Mu", variable: { name: "Mu", label: "Mu" } });
+    expect(screen.queryByTestId("legend-scale")).not.toBeInTheDocument();
+    unmount();
+    renderCard({ dataset: { id: "w1", name: "Raster", viz: { type: "wms", legend: [] } }, uniqueId: "w1" });
+    expect(screen.queryByTestId("legend-scale")).not.toBeInTheDocument();
+  });
+});
+
+describe("advanced settings", () => {
+  const toggle = () => screen.getByRole("button", { name: "Advanced settings" });
+  const settings = () => screen.getByTestId("legend-advanced-settings");
+
+  it("hold the scale, its range and the 3D columns, closed until they are asked for", async () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(toggle()).toHaveAttribute("aria-controls", settings().id);
+    expect(toggle()).toHaveClass("text-body"); // written as the card's text, not as a link
+    expect(settings()).toHaveClass("collapse");
+    expect(settings()).not.toHaveClass("show");
+    const inside = within(settings());
+    expect(inside.getByLabelText("Scale")).toBeInTheDocument();
+    expect(inside.getByLabelText("Min")).toBeInTheDocument();
+    expect(inside.getByLabelText("Max")).toBeInTheDocument();
+    expect(inside.getByRole("button", { name: "Reset" })).toBeInTheDocument();
+    expect(inside.getByLabelText("3D columns")).toBeInTheDocument();
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(settings()).toHaveClass("show"));
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("leave the ramp picker with its reversal, the variable and the bar outside", async () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    const inside = within(settings());
+    await userEvent.click(rampButton());
+    expect(rampButton()).toBeInTheDocument();
+    expect(inside.queryByRole("button", { name: "Change color ramp" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Reverse")).toBeInTheDocument();
+    expect(inside.queryByLabelText("Reverse")).not.toBeInTheDocument();
+    expect(inside.queryByLabelText("Variable")).not.toBeInTheDocument();
+    expect(inside.queryByTestId("gltf-legend")).not.toBeInTheDocument();
+  });
+
+  it("are there for a mesh (its scale) and not for a layer that has neither a scale nor columns", () => {
+    const mesh = makeTimeSeriesMesh();
+    const { unmount } = renderCard({ dataset: mesh, uniqueId: "Nwt", variable: mesh.viz.variables[1] });
+    expect(within(settings()).getByLabelText("Scale")).toBeInTheDocument();
+    expect(within(settings()).queryByLabelText("3D columns")).not.toBeInTheDocument();
+    unmount();
+    renderCard({ dataset: { id: "w1", name: "Raster", viz: { type: "wms", legend: [] } }, uniqueId: "w1" });
+    expect(screen.queryByRole("button", { name: "Advanced settings" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the line under the bar: the units, then what is not the default about the scale", () => {
+  const line = () => screen.getByTestId("legend-scale-line").textContent.replace(/\s+/g, " ");
+
+  it("has the units alone on a linear scale over the data, and names a square root scale in lower case", () => {
+    const layer = makeValueLayer();
+    const { unmount } = renderCard({ dataset: layer, uniqueId: "Nwt_mm" });
+    expect(line()).toBe("mm");
+    expect(screen.queryByTestId("legend-scale-name")).not.toBeInTheDocument();
+    unmount();
+    const [first, ...others] = layer.viz.variables;
+    const rate = { ...layer, viz: { ...layer.viz, variables: [{ ...first, units: "mm/hr" }, ...others] } };
+    renderCard({ dataset: rate, uniqueId: "Nwt_mm" }); // a rate that is never negative starts on a square root scale
+    expect(line()).toBe("mm/hr(square root scale)");
+  });
+
+  it("follows the scale picked in this session and the one saved on the dataset", () => {
+    const layer = makeValueLayer();
+    const saved = { ...layer, attributes: { color_scales: { Nwt_mm: { type: "sqrt" } } } };
+    const { unmount } = renderCard({ dataset: saved, uniqueId: "Nwt_mm" });
+    expect(line()).toBe("mm(square root scale)");
+    unmount();
+    renderCard({ dataset: saved, uniqueId: "Nwt_mm", colorScales: { [layer.id]: { Nwt_mm: { type: "log" } } } });
+    expect(line()).toBe("mm(log scale)");
+  });
+
+  it("says that an end of the range was typed in, after the scale if that is named too", () => {
+    const layer = makeValueLayer();
+    const { unmount } = renderCard({ dataset: layer, uniqueId: "Nwt_mm", colorScales: { [layer.id]: { Nwt_mm: { max: 50 } } } });
+    expect(line()).toBe("mm(custom range)");
+    unmount();
+    renderCard({
+      dataset: layer, uniqueId: "Nwt_mm", colorScales: { [layer.id]: { Nwt_mm: { type: "sqrt", min: 10 } } },
+    });
+    expect(line()).toBe("mm(square root scale, custom range)");
+  });
+
+  it("is written without brackets for a variable without units, and left out when there is nothing to say", () => {
+    const dataset = makeTimeSeriesMesh();
+    const variable = dataset.viz.variables[1]; // Nwt: a range, no units
+    const { unmount } = renderCard({ dataset, uniqueId: "Nwt", variable });
+    expect(screen.queryByTestId("legend-scale-line")).not.toBeInTheDocument();
+    unmount();
+    renderCard({ dataset, uniqueId: "Nwt", variable, colorScales: { [dataset.id]: { Nwt: { type: "sqrt" } } } });
+    expect(line()).toBe("square root scale");
+  });
+
+  it("has only the units, in the middle, for a layer that is not colored in the browser", () => {
+    const mrf = makeMrfDataset();
+    renderCard({ dataset: mrf, uniqueId: "MDGW", legendUrls: [mrf.viz.legend[1]] });
+    expect(line()).toBe("m");
+    expect(screen.getByTestId("legend-scale-line")).toHaveStyle({ justifyContent: "center" });
+  });
+
+  it("stands at the left with the time shown right under it, both above the advanced settings", () => {
+    const dataset = makeValueLayer();
+    renderCard({ dataset, uniqueId: "Nwt_mm", subtitle: "2020-01-01T00:00:00Z" });
+    const units = screen.getByTestId("legend-scale-line");
+    const time = screen.getByTestId("legend-subtitle");
+    const advanced = screen.getByRole("button", { name: "Advanced settings" });
+    expect(units).toHaveStyle({ justifyContent: "flex-start" });
+    expect(screen.getByTestId("gltf-legend").compareDocumentPosition(units) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(units.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(time.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("the ramp picker beside the bar", () => {
+  it("opens from its button only, with the ramp in use checked, and closes on a choice", async () => {
+    const dataset = { ...makeValueLayer(), attributes: { color_ramp: "viridis" } };
+    renderCard({ dataset, uniqueId: "Nwt_mm" });
+    expect(rampButton()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("gltf-legend")).not.toContainElement(rampButton()); // the bar itself is no button
+    await userEvent.click(rampButton());
+    expect(rampButton()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Viridis" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Plasma" })).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Plasma" }));
+    expect(rampButton()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("is worked from the keyboard: the arrows move through the ramps and Enter picks one", async () => {
+    const dataset = makeValueLayer();
+    const { setColorRamp } = renderCard({ dataset, uniqueId: "Nwt_mm" });
+    rampButton().focus();
+    expect(rampButton()).toHaveAttribute("aria-haspopup", "menu");
+    await userEvent.keyboard("{Enter}"); // opened from the keyboard, the menu takes the focus on its first ramp
+    expect(screen.getByRole("menuitemradio", { name: "White-Blue (default)" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitemradio", { name: "Viridis" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(setColorRamp).toHaveBeenCalledWith(dataset.id, "viridis");
+    expect(rampButton()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("does not name the ramp in use on the card: it is the one checked in the menu", () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    expect(screen.getByTestId("legend-scale-line")).not.toHaveTextContent("White-Blue");
+    expect(screen.getByRole("menuitemradio", { checked: true })).toHaveTextContent("White-Blue (default)");
+  });
+
+  it("stands beside the legend image of a mesh without a known range, without a row to reverse it", async () => {
+    const dataset = makeTimeSeriesMesh();
+    const variable = { ...dataset.viz.variables[0], min: undefined, max: undefined };
+    renderCard({ dataset, uniqueId: "Mu", legendUrls: [variable.timesteps[1].legend], variable });
+    expect(screen.getByRole("img")).toBeInTheDocument();
+    expect(rampButton()).toBeInTheDocument();
+    await userEvent.click(rampButton());
+    expect(screen.getByRole("menuitemradio", { name: "Topo Atlas (default)" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reverse")).not.toBeInTheDocument();
+  });
+});
+
 describe("3D columns of node output", () => {
-  it("offers the switch for node output only", () => {
+  it("offers the switch for node and outlet output, not for basin output", () => {
     const { unmount } = renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
     expect(screen.getByLabelText("3D columns")).not.toBeChecked();
     expect(screen.queryByLabelText(/Height scale/)).not.toBeInTheDocument(); // only while the columns are on
     unmount();
-    renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" }, uniqueId: "Nwt_mm" });
+    const view = renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_QOUT" }, uniqueId: "Nwt_mm" });
+    expect(screen.getByLabelText("3D columns")).not.toBeChecked();
+    view.unmount();
+    renderCard({ dataset: { ...makeValueLayer(), dataset_type: "TRIBS_OUT_MRF" }, uniqueId: "Nwt_mm" });
     expect(screen.queryByLabelText("3D columns")).not.toBeInTheDocument();
   });
 

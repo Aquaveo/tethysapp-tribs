@@ -78,6 +78,15 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
   const variables = getVariables(dataset);
   // The selected layer; glTF output is drawn with its first variable until one is picked (see GltfLayers).
   const selectedLayer = visibleCZMLObject?.[dataset.id] ?? variables?.[0]?.name;
+  // The layer the dataset showed last: it comes back with it after the dataset was hidden (which leaves no layer
+  // selected, see toggleVisibility). Kept with the dataset's id: the tree hands this item to the next output when
+  // the one it stood for is deleted.
+  const lastLayerRef = useRef({ datasetId: null, layer: null });
+  const shownLayer = visibleCZMLObject?.[dataset.id];
+  if (shownLayer && shownLayer !== DO_NOT_SET_LAYER) {
+    lastLayerRef.current.datasetId = dataset.id;
+    lastLayerRef.current.layer = shownLayer;
+  }
   // glTF mesh output: the legend follows the time step of the selected variable at the current clock time
   const activeVariable = findVariable(dataset, selectedLayer);
   const currentTimestep = activeVariable ? timestepForTime(activeVariable, meshClockTime) : null;
@@ -95,14 +104,18 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     setShowConfirmDelete(false);
   };
 
-  // Show the dataset with its first listed layer, the first priority variable when the output is tiered (and, for
-  // time series mesh output, hand the Cesium clock its first variable).
+  // Show the dataset with the layer it showed before it was hidden, if it still has it; else with its first listed
+  // layer, the first priority variable when the output is tiered. The Cesium clock is handed the variable shown.
   const reveal = () => {
-    const layerName = getLayerItems(dataset)[0]?.key ?? extractLayerName(dataset.viz.url[0], dataset.id);
+    const items = getLayerItems(dataset);
+    const last = lastLayerRef.current;
+    const lastShown = (last.datasetId === dataset.id && items.find((item) => item.key === last.layer)) || null;
+    const layerName = lastShown?.key ?? items[0]?.key ?? extractLayerName(dataset.viz.url[0], dataset.id);
     revealObject(dataset.id);
     setCZMLLayer(dataset.id, layerName);
-    // glTF output plays its first variable; a value layer (node, outlet, basin output) the first one listed
-    const seriesVariable = variables?.[0] ?? getLayerItems(dataset)[0]?.variable;
+    // Without a layer shown before, glTF output plays its first variable; a value layer (node, outlet, basin
+    // output) the first one listed
+    const seriesVariable = lastShown?.variable ?? variables?.[0] ?? items[0]?.variable;
     if (seriesVariable && isTimeDynamic(seriesVariable)) {
       setActiveTimeSeries?.(makeActiveTimeSeries(dataset, seriesVariable));
     }
@@ -131,7 +144,13 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     handleUpdate({ id: dataset.id, attributes: { color_ramp: rampName } });
   };
 
-  // The 3D column setting of node output ({ enabled, scale }, see lib/columns), saved the same way
+  // The color scales of the dataset's variables ({ [variable name]: setting }, see lib/colorScale): all of them,
+  // as the backend replaces the attribute
+  const handleColorScalesChange = (settings) => {
+    handleUpdate({ id: dataset.id, attributes: { color_scales: settings } });
+  };
+
+  // The 3D column setting of node and outlet output ({ enabled, scale }, see lib/columns), saved the same way
   const handleColumnsChange = (setting) => {
     handleUpdate({ id: dataset.id, attributes: { columns_3d: setting } });
   };
@@ -150,6 +169,7 @@ const RealizationOutputTreeItem = ({ dataset, onDelete, onUpdate, realizationInd
     variable: activeVariable ?? undefined,
     realizationName,
     onColorRampChange: handleColorRampChange,
+    onColorScalesChange: handleColorScalesChange,
     onColumnsChange: handleColumnsChange,
   });
 

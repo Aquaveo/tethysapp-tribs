@@ -9,6 +9,7 @@ import NodeColumns from "components/graphics-window/NodeColumns";
 import { GraphicsWindowVisualsContext, ProjectContext } from "react-tethys/context";
 import { useLayerValuesState } from "hooks/useLayerValues";
 import { resolveRampName } from "lib/colorRamps";
+import { resolveColorScale, smallestPositive } from "lib/colorScale";
 import { resolveColumns, supportsColumns } from "lib/columns";
 import extractLayerName from "lib/extractLayerName";
 import { featureValue, findValueVariable, hasValues, rowIndexForTime } from "lib/layerValues";
@@ -38,18 +39,21 @@ export function setPolygonColor(entity, color) {
   entity.polygon.material = new ColorMaterialProperty(new CallbackProperty(() => created.color, false));
 }
 
-/** Color the features of a loaded value layer with their values of one row. Returns how many were colored. */
-export function colorFeatures(dataSource, values, row, rampName, variable, polygonAlpha = POLYGON_ALPHA) {
+/**
+ * Color the features of a loaded value layer with their values of one row, placed on the ramp by the layer's color
+ * scale (see lib/colorScale). Returns how many were colored.
+ */
+export function colorFeatures(dataSource, values, row, rampName, scale, polygonAlpha = POLYGON_ALPHA) {
   let colored = 0;
   values.ids.forEach((id, i) => {
     const entity = dataSource.entities.getById(id);
     if (!entity) return;
     const value = values.values[i]?.[row] ?? null;
     if (entity.point) {
-      entity.point.color = featureColor(rampName, value, variable);
+      entity.point.color = featureColor(rampName, value, scale);
       colored += 1;
     } else if (entity.polygon) {
-      setPolygonColor(entity, featureColor(rampName, value, variable, polygonAlpha));
+      setPolygonColor(entity, featureColor(rampName, value, scale, polygonAlpha));
       colored += 1;
     }
   });
@@ -75,7 +79,7 @@ export function clearFeatureColors(dataSource, polygonAlpha = POLYGON_ALPHA) {
 const CzmlValueLayer = ({ dataset }) => {
   const TETHYS_MEDIA_URL = process.env.TETHYS_MEDIA_URL;
   const {
-    visibleCZMLObject, visibleObjects, meshClockTime, colorRamps, columns,
+    visibleCZMLObject, visibleObjects, meshClockTime, colorRamps, colorScales, columns,
   } = useContext(GraphicsWindowVisualsContext);
   const { projectId } = useContext(ProjectContext);
   const [dataSource, setDataSource] = useState(null);
@@ -85,6 +89,12 @@ const CzmlValueLayer = ({ dataset }) => {
   const variable = findValueVariable(dataset, visibleCZMLObject?.[dataset.id]);
   const { values, loading } = useLayerValuesState(variable ? TETHYS_MEDIA_URL + variable.values : null);
   const rampName = resolveRampName(dataset, colorRamps);
+  // The color scale of the variable (see lib/colorScale); a log scale starts at the smallest value above zero
+  const variableValues = values && variable && values.variable === variable.name ? values : null;
+  const scale = useMemo(
+    () => resolveColorScale(dataset, variable, colorScales, smallestPositive(variableValues)),
+    [dataset, variable, colorScales, variableValues]
+  );
 
   // Basin output written with the surface of the mesh (viz.surface) is drawn on it: one color, as the basin has
   // one value, over the terrain of the mesh instead of a flat outline. The polygon stays loaded, all but
@@ -123,12 +133,12 @@ const CzmlValueLayer = ({ dataset }) => {
       return;
     }
     const row = rowIndexForTime(values, meshClockTime);
-    colorFeatures(dataSource, values, row, rampName, variable, polygonAlpha);
+    colorFeatures(dataSource, values, row, rampName, scale, polygonAlpha);
     if (surfaceShader && basin) {
       // the one value of the basin
-      setSolidColor(surfaceShader, featureColor(rampName, featureValue(values, basin.id, row), variable));
+      setSolidColor(surfaceShader, featureColor(rampName, featureValue(values, basin.id, row), scale));
     }
-  }, [dataSource, values, loading, variable, rampName, meshClockTime, polygonAlpha, surfaceShader, basin]);
+  }, [dataSource, values, loading, variable, rampName, scale, meshClockTime, polygonAlpha, surfaceShader, basin]);
 
   const handleSurfaceError = (error) => {
     console.error(`Failed to load the mesh surface of dataset ${dataset.id}; the basin is drawn flat.`, error);
@@ -138,17 +148,16 @@ const CzmlValueLayer = ({ dataset }) => {
   const url = dataset.viz.url?.[0];
   if (!url) return null;
   const shown = Boolean(visibleObjects?.[projectId]?.includes(dataset.id));
-  // Node output can stand its values up as columns (see NodeColumns), switched on in the layer's legend
+  // Node and outlet output can stand its values up as columns (see NodeColumns), switched on in the layer's legend
   const columnSetting = supportsColumns(dataset) ? resolveColumns(dataset, columns) : null;
-  const variableValues = values && variable && values.variable === variable.name ? values : null;
   // While the values of a newly selected variable load, the columns keep those of the variable before (as the
   // features keep their colors): dropping to stubs for that moment makes them jump.
   if (variableValues) {
-    lastColumnData.current = { values: variableValues, variable };
+    lastColumnData.current = { values: variableValues, scale };
   } else if (!loading) {
     lastColumnData.current = null;
   }
-  const columnData = lastColumnData.current ?? { values: null, variable };
+  const columnData = lastColumnData.current ?? { values: null, scale };
   return (
     <>
       {columnSetting?.enabled && dataSource && (
@@ -157,8 +166,9 @@ const CzmlValueLayer = ({ dataset }) => {
           values={columnData.values}
           row={columnData.values ? rowIndexForTime(columnData.values, meshClockTime) : 0}
           rampName={rampName}
-          variable={columnData.variable}
+          colorScale={columnData.scale}
           scale={columnSetting.scale}
+          extent={dataset.viz.extent}
           show={shown && Boolean(variable)}
         />
       )}
@@ -196,6 +206,8 @@ const CzmlFileLayer = ({ dataset }) => {
   const { projectId } = useContext(ProjectContext)
 
   const [visibleLayerIndex, setVisibleLayerIndex] = useState(0);
+  // Whether the dataset has been on the map: its documents are only loaded from then on (see below)
+  const wasShown = useRef(false);
 
   useEffect(() => {
     const layerIndex = dataset?.viz?.url.findIndex((layer_url) => {
@@ -214,12 +226,18 @@ const CzmlFileLayer = ({ dataset }) => {
     if (visibleObjects[projectId] !== undefined) {
       show = visibleObjects[projectId].includes(dataset.id)
     }
+    const onMap = visibleCZMLObject[dataset.id] === layerName && show;
+    // A document is loaded once its layer is shown, not when the project opens: station data with a long record
+    // is a document of over 100 MB, which Cesium takes seconds to read with the page frozen, and a project loaded
+    // it for every hidden station layer. Once loaded the document stays, so hiding and showing is immediate.
+    if (onMap) wasShown.current = true;
+    if (!wasShown.current) return null;
 
     return (
       <CzmlDataSource
         key={`czml-dataset-${dataset.id}-${layerName}-${visibleLayerIndex}`}
         data={TETHYS_MEDIA_URL + dataset_url}
-        show={visibleCZMLObject[dataset.id] === layerName && show}
+        show={onMap}
       />
     );
   }

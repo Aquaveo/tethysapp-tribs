@@ -43,8 +43,8 @@ it("lists the scales in a submenu with the current one checked, and applies a ch
   const submenu = screen.getByRole("menu", { name: "Y Axis Scale: Linear" });
   const options = screen.getAllByRole("menuitemradio");
   expect(options.every((el) => submenu.contains(el))).toBe(true);
-  expect(options.map((el) => el.textContent)).toEqual(["Linear", "Log", "Auto"]);
-  expect(options.map((el) => el.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+  expect(options.map((el) => el.textContent)).toEqual(["Linear", "Square root", "Log", "Auto"]);
+  expect(options.map((el) => el.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
   expect(options.some((el) => el.hasAttribute("aria-selected"))).toBe(false);
   expect(gear()).toHaveAttribute("aria-expanded", "true"); // opening the submenu keeps the menu open
   await user.click(screen.getByRole("menuitemradio", { name: "Log" }));
@@ -60,7 +60,7 @@ it("keeps the arrow keys moving through the outer menu after the submenu was ope
   renderMenu();
   await user.click(gear());
   await user.click(scaleToggle());
-  expect(screen.getAllByRole("menuitemradio")).toHaveLength(3);
+  expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
   await user.click(scaleToggle()); // close the submenu again
   expect(scaleToggle()).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument(); // so its items are out of the key order
@@ -71,6 +71,16 @@ it("keeps the arrow keys moving through the outer menu after the submenu was ope
   await user.keyboard("{ArrowDown}");
   expect(scaleToggle()).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("menuitemradio", { name: "Linear" })).toHaveFocus();
+});
+
+it("names and applies the square root scale, which the plot draws itself", async () => {
+  const user = userEvent.setup();
+  const { onYAxisScaleChange } = renderMenu({ yAxisScale: "sqrt" });
+  await user.click(gear());
+  await user.click(screen.getByText("Y Axis Scale: Square root"));
+  expect(screen.getByRole("menuitemradio", { name: "Square root" })).toHaveAttribute("aria-checked", "true");
+  await user.click(screen.getByRole("menuitemradio", { name: "Linear" }));
+  expect(onYAxisScaleChange).toHaveBeenCalledWith("linear");
 });
 
 it("closes from a click elsewhere", async () => {
