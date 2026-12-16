@@ -1160,3 +1160,39 @@ async def test_dataset_receive_rft_timeseries_uses_the_units_row(
         payload = await _request_output_timeseries(communicator, dataset, 'Hsrf')
         assert (payload['name'], payload['label'], payload['units']) == ('Hsrf', 'Hsrf', 'm3/s')
         assert len(payload['y']) == len(payload['x']) > 0
+
+
+def _link_realization_with_runtime(session, dataset, runtime):
+    from tribs_adapter.io import tRIBSInput
+    scenario = Scenario(name='test-basin-runtime-scenario')
+    scenario.project = dataset.project
+    session.add(scenario)
+    realization = Realization(name='test-basin-runtime-realization')
+    realization.scenario = scenario
+    input_file = tRIBSInput()
+    input_file.run_parameters.time_variables.RUNTIME = runtime
+    realization.input_file = input_file
+    session.add(realization)
+    session.commit()
+    dataset.add_link(realization)
+    session.commit()
+    return scenario
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realization(
+    a_session, a_mrf_dataset_with_files, make_communicator
+):
+    """The run length comes from the realization's RUNTIME, as on the map: the file name cannot tell the hours from a
+    base name that ends in a digit, and a run of 10,000 hours or more has five digits of hours."""
+    dataset = a_mrf_dataset_with_files
+    project = await a_session.run_sync(_get_project, dataset)
+    scenario = await a_session.run_sync(_link_realization_with_runtime, dataset, 600)
+    try:
+        async with make_communicator(project.id) as communicator:
+            # salas0700_00.mrf: the name says 700 hours
+            payload = await _request_output_timeseries(communicator, dataset, 'MAP')
+        assert len(payload['x']) == 600 and payload['x'][-1] == 600.0
+    finally:
+        await a_session.delete(scenario)  # and its realization
+        await a_session.commit()
