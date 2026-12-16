@@ -972,6 +972,65 @@ def test_plot_values_sends_none_for_values_json_cannot_carry():
     assert _plot_values([1.5, float('nan'), float('inf'), 0.0]) == [1.5, None, None, 0.0]
 
 
+def test_plot_values_of_a_column_of_a_file_are_plain_numbers():
+    """What goes into the JSON message: floats, whatever the rows of the column are numbered (a basin series has
+    lost its last rows) and whatever numbers it holds."""
+    import pandas as pd
+    from tethysapp.tribs.consumers.handlers.dataset_backend_handler import _plot_values
+    column = pd.Series([1, 2.5, float('-inf'), 4], index=[3, 5, 7, 9])
+
+    values = _plot_values(column * 2)
+
+    assert values == [2.0, 5.0, None, 8.0]
+    assert [type(value) for value in values] == [float, float, type(None), float]
+
+
+def _record_reader_threads(monkeypatch, reader_name):
+    """Wrap a file reader of the dataset handler so that it notes the thread it runs on: the list it returns."""
+    import threading
+    from tethysapp.tribs.consumers.handlers import dataset_backend_handler
+    threads = []
+    reader = getattr(dataset_backend_handler, reader_name)
+
+    def recording_reader(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(dataset_backend_handler, reader_name, recording_reader)
+    return threads
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_point_timeseries_reads_the_file_off_the_event_loop(
+    a_session, a_qout_dataset_with_files, make_communicator, monkeypatch
+):
+    """The file of a long run takes long to read: on the thread of the event loop it would hold up every user."""
+    import threading
+    threads = _record_reader_threads(monkeypatch, 'read_node_file')
+    dataset = a_qout_dataset_with_files
+    project = await a_session.run_sync(_get_project, dataset)
+    async with make_communicator(project.id) as communicator:
+        response = await _request_point_timeseries(communicator, dataset, 'Outlet', 'Qstrm_m3-s')
+
+    assert response["payload"]['y'] == [0.5, 0.7, 0.6]
+    assert len(threads) == 1 and threads[0] is not threading.current_thread()
+
+
+@pytest.mark.asyncio
+async def test_dataset_receive_basin_timeseries_reads_the_file_off_the_event_loop(
+    a_session, a_mrf_dataset_with_files, make_communicator, monkeypatch
+):
+    import threading
+    threads = _record_reader_threads(monkeypatch, 'read_basin_series')
+    dataset = a_mrf_dataset_with_files
+    project = await a_session.run_sync(_get_project, dataset)
+    async with make_communicator(project.id) as communicator:
+        payload = await _request_output_timeseries(communicator, dataset, 'MAP')
+
+    assert len(payload['y']) == 700
+    assert len(threads) == 1 and threads[0] is not threading.current_thread()
+
+
 async def _request_point_timeseries(communicator, dataset, point_id, variable):
     await communicator.send_json_to(
         {
