@@ -1,9 +1,9 @@
 #!/opt/tethys-python
-import re
 import sys
 import traceback
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from tribs_adapter.common.job_args import loggable_args
 from tribs_adapter.resources import Scenario, Realization
 
 
@@ -41,15 +41,6 @@ def run(workflow, resource_db_url, resource_id, resource_type):
         traceback.print_exc(file=sys.stderr)
     finally:
         resource_db_session and resource_db_session.close()
-
-
-def loggable_args(args, password_position=None):
-    """The job's arguments as they can go in its log: the password at ``password_position`` and the one in any url
-    (the database url: ``postgresql://user:password@host``, up to its last ``@``) replaced by ``***``."""
-    return [
-        '***' if position == password_position else re.sub(r'(://[^/:@]*:)[^/]*@', r'\1***@', str(arg))
-        for position, arg in enumerate(args)
-    ]
 
 
 if __name__ == '__main__':

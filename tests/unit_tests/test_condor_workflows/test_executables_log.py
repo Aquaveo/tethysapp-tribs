@@ -1,23 +1,32 @@
 import pytest
 
+from tribs_adapter.common import job_args
+
 from tethysapp.tribs.condor_workflows.executables import (
     update_status_exe, upload_realization_exe, upload_scenario_exe
 )
 
+# How loggable_args masks a url's password is tested in tribs-adapter (tribs_adapter/common/job_args.py)
 DB_URL = 'postgresql://tethys_super:db-secret@db:5432/tribs_primary_db'
 
 
 @pytest.mark.parametrize('module', [upload_scenario_exe, upload_realization_exe, update_status_exe])
-def test_loggable_args_hide_the_password_of_the_database_url(module):
-    assert module.loggable_args([DB_URL, 'upload']) == [
-        'postgresql://tethys_super:***@db:5432/tribs_primary_db', 'upload'
-    ]
+def test_every_executable_logs_its_args_with_the_adapter_helper(module):
+    assert module.loggable_args is job_args.loggable_args
 
 
 def test_loggable_args_of_the_scenario_upload_hide_the_geoserver_password():
     args = [
-        DB_URL, 'project-id', 'scenario-id', 'SALAS.zip', '26913', 'http://geoserver:8080/geoserver/rest/',
-        'http://localhost:8080/geoserver/rest/', 'admin', 'gs-secret', 'upload',
+        DB_URL,
+        'project-id',
+        'scenario-id',
+        'SALAS.zip',
+        '26913',
+        'http://geoserver:8080/geoserver/rest/',
+        'http://localhost:8080/geoserver/rest/',
+        'admin',
+        'gs-secret',
+        'upload',
     ]
 
     position = upload_scenario_exe.PASSWORD_POSITION
@@ -29,8 +38,16 @@ def test_loggable_args_of_the_scenario_upload_hide_the_geoserver_password():
 
 def test_loggable_args_of_the_realization_upload_hide_the_geoserver_password():
     args = [
-        DB_URL, 'project-id', 'scenario-id', 'realization-id', 'run.zip', '26913',
-        'http://geoserver:8080/geoserver/rest/', 'http://localhost:8080/geoserver/rest/', 'admin', 'gs-secret',
+        DB_URL,
+        'project-id',
+        'scenario-id',
+        'realization-id',
+        'run.zip',
+        '26913',
+        'http://geoserver:8080/geoserver/rest/',
+        'http://localhost:8080/geoserver/rest/',
+        'admin',
+        'gs-secret',
         'upload',
     ]
 
@@ -39,12 +56,6 @@ def test_loggable_args_of_the_realization_upload_hide_the_geoserver_password():
 
     assert 'gs-secret' not in logged and 'db-secret' not in logged
     assert 'admin, ***, upload' in logged
-
-
-def test_loggable_args_hide_a_database_password_with_an_at_sign_in_it():
-    logged = update_status_exe.loggable_args(['postgresql://tethys_super:p@ss@db:5432/tribs_primary_db'])
-
-    assert logged == ['postgresql://tethys_super:***@db:5432/tribs_primary_db']
 
 
 @pytest.mark.parametrize('module, position', [(upload_scenario_exe, 8), (upload_realization_exe, 9)])

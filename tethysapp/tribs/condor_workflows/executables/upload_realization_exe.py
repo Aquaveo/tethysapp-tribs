@@ -1,7 +1,6 @@
 #!/opt/tethys-python
 import inspect
 import os
-import re
 import sys
 import tempfile
 import traceback
@@ -11,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from tethys_dataset_services.engines.geoserver_engine import GeoServerSpatialDatasetEngine
+from tribs_adapter.common.job_args import loggable_args
 from tribs_adapter.io.util import check_files_and_folders_for_filetype
 from tribs_adapter.resources import Scenario, Realization, Project
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
@@ -130,16 +130,6 @@ def run(
 
 # Where the GeoServer password is in the job's arguments: run(*args) binds them in the order of its parameters
 PASSWORD_POSITION = list(inspect.signature(run).parameters).index('geoserver_password')
-
-
-def loggable_args(args, password_position=None):
-    """The job's arguments as they can go in its log: the password at ``password_position`` and the one in any url
-    (the database url: ``postgresql://user:password@host``, up to its last ``@``) replaced by ``***``."""
-    return [
-        '***' if position == password_position else re.sub(r'(://[^/:@]*:)[^/]*@', r'\1***@', str(arg))
-        for position, arg in enumerate(args)
-    ]
-
 
 if __name__ == "__main__":
     args = sys.argv
