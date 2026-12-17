@@ -86,10 +86,11 @@ def _read_point_series(collection_path, dataset_type, dataset_id, point_id, vari
     files = os.listdir(collection_path)
     if dataset_type == Dataset.DatasetTypes.TRIBS_OUT_PIXEL:
         point_files = [os.path.join(collection_path, f) for f in files if f.endswith('.pixel')]
-        files_by_point = {str(node): path for node, path in pixel_files_by_node(point_files).items()}
+        by_node, _ = pixel_files_by_node(point_files)  # a skipped file has no point on the map to ask for
+        files_by_point = {str(node): path for node, path in by_node.items()}
     else:
         point_files = [os.path.join(collection_path, f) for f in files if f.endswith('.qout')]
-        files_by_point = qout_files_by_point(point_files)
+        files_by_point, _ = qout_files_by_point(point_files)
     selected_point_file = files_by_point.get(str(point_id))
     if not selected_point_file:
         log.debug(f'Point file for point ID: "{point_id}" not found in dataset with ID: "{dataset_id}".')

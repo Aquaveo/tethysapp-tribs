@@ -71,6 +71,8 @@ const datasetProps = {
       url: PropTypes.string,
       origin: PropTypes.arrayOf(PropTypes.number), // longitude, latitude and height of the model's origin
     }),
+    // Node and outlet output: why each file left out of the layer could not be read (one reason per file, naming it)
+    warnings: PropTypes.arrayOf(PropTypes.string),
     // One entry per variable/layer (see lib/outputVariables.js); glTF mesh output adds the time steps of each
     // variable (see lib/meshTimeSeries.js), node/outlet/basin output the url of its values (lib/layerValues.js)
     variables: PropTypes.arrayOf(

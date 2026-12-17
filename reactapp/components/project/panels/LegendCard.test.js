@@ -169,6 +169,27 @@ describe("value layers (node, outlet and basin output)", () => {
     expect(screen.getByTestId("legend-units")).toHaveTextContent("mm");
   });
 
+  it("names the files the layer left out, and lists the first three of them", () => {
+    const warnings = [
+      "salas7.pixel has no data rows.",
+      "Line 3 of salas8.pixel holds a value that is not a number.",
+      "salas99.pixel is for node 99, which the mesh does not have.",
+      "Could not find the NodeID column in the header of salas_x.pixel.",
+    ];
+    const dataset = makeValueLayer();
+    renderCard({ dataset: { ...dataset, viz: { ...dataset.viz, warnings } }, uniqueId: "Nwt_mm" });
+    const note = screen.getByTestId("legend-skipped-files");
+    expect(note).toHaveTextContent("4 files could not be read; their points are not shown:");
+    expect(within(note).getAllByRole("listitem").map((item) => item.textContent)).toEqual(warnings.slice(0, 3));
+    expect(note).toHaveTextContent("and 1 more.");
+    expect(note).toHaveAttribute("title", warnings.join("\n"));
+  });
+
+  it("says nothing of left-out files when the layer has every file", () => {
+    renderCard({ dataset: makeValueLayer(), uniqueId: "Nwt_mm" });
+    expect(screen.queryByTestId("legend-skipped-files")).not.toBeInTheDocument();
+  });
+
   it("draws the legend with the ramp saved on the dataset", () => {
     const dataset = { ...makeValueLayer(), attributes: { color_ramp: "viridis" } };
     renderCard({ dataset, uniqueId: "Nwt_mm" });
