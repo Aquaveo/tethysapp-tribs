@@ -39,8 +39,13 @@ async def test_action_handler_validation_error(rbh, mocker):
     mocker.patch('tethysapp.tribs.consumers.handlers.resource_backend_handler.log')
     rbh.send_error = mock.AsyncMock()
     validation_error = ValidationError.from_exception_data(
-        "test validation error", line_errors=[
-            {'type': 'missing', 'loc': ('input_file', 'run_parameters', 'TIMESTEP'), 'input': {}},
+        "test validation error",
+        line_errors=[
+            {
+                'type': 'missing',
+                'loc': ('input_file', 'run_parameters', 'TIMESTEP'),
+                'input': {}
+            },
         ]
     )
     mock_method = mock.AsyncMock(side_effect=validation_error)
@@ -51,8 +56,8 @@ async def test_action_handler_validation_error(rbh, mocker):
     await wrapped(rbh, mock_event, mock_action, mock_data)
     mock_method.assert_called_once_with(rbh, mock_event, mock_action, mock_data, mock.ANY)
     rbh.send_error.assert_called_once_with(
-        'Some of the values are not valid (TIMESTEP), so nothing was changed.',
-        mock_action, mock_data, {'errors': validation_error.errors()}
+        'Some of the values are not valid (TIMESTEP), so nothing was changed.', mock_action, mock_data,
+        {'errors': validation_error.errors()}
     )
 
 

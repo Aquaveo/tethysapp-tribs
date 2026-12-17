@@ -225,9 +225,7 @@ async def test_upload_of_zip_with_path_outside_its_folder(fbh, tmp_path, mocker)
     mocker.patch.object(fbh, 'get_uploads_dir', new=mock.AsyncMock(return_value=uploads_root))
     fbh.send_error = mock.AsyncMock()
     zip_bytes = _make_zip(tmp_path / 'evil.zip', {'../../evil.txt': 'pwned'}).read_bytes()
-    data = _upload_data(
-        currFileName='evil.zip', fileNames=['evil.zip'], chunk=base64.b64encode(zip_bytes).decode()
-    )
+    data = _upload_data(currFileName='evil.zip', fileNames=['evil.zip'], chunk=base64.b64encode(zip_bytes).decode())
 
     await fbh.receive_upload_file(event={}, action={'id': '1', 'type': BackendActions.UPLOAD_FILE}, data=data)
 

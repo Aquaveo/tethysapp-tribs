@@ -1196,23 +1196,35 @@ async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realiza
         await a_session.commit()
 
 
-@pytest.mark.parametrize('dataset_type, hint', [
-    (Dataset.DatasetTypes.RASTER_CONT_ASCII,
-     'Check that each file is an ESRI ASCII grid and that the spatial reference is correct.'),
-    (Dataset.DatasetTypes.RASTER_DISC_GEOTIFF_TIMESERIES,
-     'Check that each file is a GeoTIFF and that the spatial reference is correct.'),
-    (Dataset.DatasetTypes.FEATURES_SHAPEFILE,
-     'Check that the zip contains the shapefile\'s .shp, .shx, .dbf and .prj files.'),
-    (Dataset.DatasetTypes.FEATURES_GEOJSON, 'Check that the file is valid GeoJSON.'),
-    (Dataset.DatasetTypes.TRIBS_TIN,
-     'Check that the mesh files (nodes, edges, triangles, elevations and Voronoi cells) are complete and belong to the '
-     'same mesh.'),
-    (Dataset.DatasetTypes.TRIBS_OUT_TIME_DYNAMIC,
-     'Check that the output files are complete and were written by this model\'s run.'),
-    (Dataset.DatasetTypes.TRIBS_NODE_LIST, 'Check that the files are complete and match the dataset type chosen.'),
-    (None, 'Check that the files are complete and match the dataset type chosen.'),
-    ('NOT_A_TYPE', 'Check that the files are complete and match the dataset type chosen.'),
-])
+@pytest.mark.parametrize(
+    'dataset_type, hint', [
+        (
+            Dataset.DatasetTypes.RASTER_CONT_ASCII,
+            'Check that each file is an ESRI ASCII grid and that the spatial reference is correct.'
+        ),
+        (
+            Dataset.DatasetTypes.RASTER_DISC_GEOTIFF_TIMESERIES,
+            'Check that each file is a GeoTIFF and that the spatial reference is correct.'
+        ),
+        (
+            Dataset.DatasetTypes.FEATURES_SHAPEFILE,
+            'Check that the zip contains the shapefile\'s .shp, .shx, .dbf and .prj files.'
+        ),
+        (Dataset.DatasetTypes.FEATURES_GEOJSON, 'Check that the file is valid GeoJSON.'),
+        (
+            Dataset.DatasetTypes.TRIBS_TIN,
+            'Check that the mesh files (nodes, edges, triangles, elevations and Voronoi cells) are complete and '
+            'belong to the same mesh.'
+        ),
+        (
+            Dataset.DatasetTypes.TRIBS_OUT_TIME_DYNAMIC,
+            'Check that the output files are complete and were written by this model\'s run.'
+        ),
+        (Dataset.DatasetTypes.TRIBS_NODE_LIST, 'Check that the files are complete and match the dataset type chosen.'),
+        (None, 'Check that the files are complete and match the dataset type chosen.'),
+        ('NOT_A_TYPE', 'Check that the files are complete and match the dataset type chosen.'),
+    ]
+)
 def test_visualization_hint(dataset_type, hint):
     assert visualization_hint(dataset_type) == hint
 
@@ -1226,8 +1238,14 @@ async def test_dataset_receive_basin_timeseries_of_another_layer(
     async with make_communicator(project.id) as communicator:
         await communicator.send_json_to(
             {
-                "action": {"id": str(uuid.uuid4()), "type": BackendActions.DATASET_GET_MRF_OR_RFT_TIMESERIES},
-                "payload": {"id": str(dataset.id), "variable": "MAP_mm"},
+                "action": {
+                    "id": str(uuid.uuid4()),
+                    "type": BackendActions.DATASET_GET_MRF_OR_RFT_TIMESERIES
+                },
+                "payload": {
+                    "id": str(dataset.id),
+                    "variable": "MAP_mm"
+                },
             }
         )
         response = await communicator.receive_json_from()
@@ -1260,11 +1278,13 @@ def test_read_basin_series_unreadable_file(tmp_path, mocker):
         "This layer's file could not be read: basin0600_00.mrf has no rows within its run of 600 hours."
 
 
-@pytest.mark.parametrize('scenario_names, realization_names, text', [
-    (['A'], [], 'scenario "A"'),
-    ([], ['R'], 'realization "R"'),
-    (['A', 'B'], ['R'], 'scenarios "A" and "B" and realization "R"'),
-    (['A'], ['R', 'S', 'T'], 'scenario "A" and realizations "R", "S" and "T"'),
-])
+@pytest.mark.parametrize(
+    'scenario_names, realization_names, text', [
+        (['A'], [], 'scenario "A"'),
+        ([], ['R'], 'realization "R"'),
+        (['A', 'B'], ['R'], 'scenarios "A" and "B" and realization "R"'),
+        (['A'], ['R', 'S', 'T'], 'scenario "A" and realizations "R", "S" and "T"'),
+    ]
+)
 def test_linked_to_text(scenario_names, realization_names, text):
     assert linked_to_text(scenario_names, realization_names) == text

@@ -63,8 +63,10 @@ class ResourceBackendHandler:
                         f'Some of the values are not valid ({fields}), so nothing was changed.', action, data,
                         {'errors': e.errors()}
                     )
-                    log.debug(f'Validation error occurred while handling {action.get("type")} action '
-                              f'"{action.get("id")}": {e}')
+                    log.debug(
+                        f'Validation error occurred while handling {action.get("type")} action '
+                        f'"{action.get("id")}": {e}'
+                    )
                 except UserError as e:
                     msg = str(e)
                     await self.send_error(msg, action, data)

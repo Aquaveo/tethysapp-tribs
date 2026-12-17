@@ -96,8 +96,10 @@ def _read_point_series(collection_path, dataset_type, dataset_id, point_id, vari
 
     df = _read_layer_file(read_node_file, selected_point_file)
     if variable not in df.columns:
-        log.debug(f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
-                  f'ID: "{dataset_id}".')
+        log.debug(
+            f'Variable "{variable}" not found in {os.path.basename(selected_point_file)} of dataset with '
+            f'ID: "{dataset_id}".'
+        )
         raise UserError(f'This layer has no "{variable}" series.')
     return df[NODE_TIME_COLUMN], df[variable]
 
@@ -119,8 +121,10 @@ def _read_basin_series(collection_path, dataset_type, dataset_id, variable, run_
     # The series as the map layer shows it: without the rows tRIBS writes after the end of the run
     df, units = _read_layer_file(read_basin_series, selected_out_file, run_hours=run_hours)
     if variable not in df.columns:
-        log.debug(f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
-                  f'ID: "{dataset_id}".')
+        log.debug(
+            f'Variable "{variable}" not found in {os.path.basename(selected_out_file)} of dataset with '
+            f'ID: "{dataset_id}".'
+        )
         raise UserError(f'This layer has no "{variable}" series.')
     return df[BASIN_TIME_COLUMN], df[variable], units.get(variable)
 
