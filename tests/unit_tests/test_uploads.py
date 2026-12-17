@@ -149,8 +149,10 @@ def test_complete_upload_rejects_zip_path_traversal(tmp_path):
     upload_dir = tmp_path / 'upload'
     _write(upload_dir, 'evil.zip', 1, 1, _zip_bytes({'../../evil.txt': 'pwned'}))
 
-    with pytest.raises(ValueError, match='Path Traversal'):
+    with pytest.raises(ValueError) as exc:
         uploads.complete_upload(upload_dir, [{'name': 'evil.zip', 'numChunks': 1}])
+
+    assert str(exc.value) == 'Zip file "evil.zip" can\'t be used: "../../evil.txt" would be unpacked outside its folder'
 
     assert not (tmp_path / 'evil.txt').exists()
     assert _files_in(tmp_path) == ['upload/evil.zip']

@@ -229,7 +229,9 @@ def check_zip_files(uploaded_files, target_dir):
                 for info in zf.infolist():
                     member_path = os.path.abspath(os.path.join(target_path, info.filename))
                     if os.path.commonpath([target_path, member_path]) != target_path:
-                        raise ValueError(f'Attempted Path Traversal in Zip File: {info.filename}')
+                        raise ValueError(
+                            f'Zip file "{name}" can\'t be used: "{info.filename}" would be unpacked outside its folder'
+                        )
                     if info.flag_bits & 0x1:
                         raise ValueError(f'Zip file "{name}" is encrypted; upload it without a password')
                     if info.compress_type not in SUPPORTED_ZIP_COMPRESSION:
@@ -279,7 +281,9 @@ def extract_zip_files(uploaded_files, target_dir):
                 for member in zf.namelist():
                     member_path = os.path.abspath(os.path.join(target_path, member))
                     if os.path.commonpath([target_path, member_path]) != target_path:
-                        raise ValueError(f'Attempted Path Traversal in Zip File: {member}')
+                        raise ValueError(
+                            f'Zip file "{name}" can\'t be used: "{member}" would be unpacked outside its folder'
+                        )
                 zf.extractall(target_path)
         except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error, lzma.LZMAError) as e:
             # Damage only found while reading (a CRC mismatch, a broken Deflate or LZMA stream), or a problem
