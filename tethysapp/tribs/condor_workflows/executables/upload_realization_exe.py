@@ -15,6 +15,9 @@ from tribs_adapter.io.util import check_files_and_folders_for_filetype
 from tribs_adapter.resources import Scenario, Realization, Project
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
 
+# The attribute of a realization whose upload failed that says why (shown in the project tree)
+UPLOAD_ERROR_ATTRIBUTE = 'upload_error'
+
 
 def check_collected_output(realization, input_file, model_root):
     """Refuse an upload whose output was not found, or not all collected.
@@ -119,6 +122,10 @@ def run(
     except Exception as e:
         if realization:
             realization.set_status(status_key, Realization.STATUS_ERROR)
+            # The finalize job, which sets the realization's own status from the upload's, does not run after a
+            # failed job: set it here, with the reason, so the project tree shows the realization as failed
+            realization.set_status(Realization.ROOT_STATUS_KEY, Realization.STATUS_FAILED)
+            realization.set_attribute(UPLOAD_ERROR_ATTRIBUTE, str(e))
             resource_db_session.commit()
         traceback.print_exc(file=sys.stderr)
         sys.stderr.write(type(e).__name__)

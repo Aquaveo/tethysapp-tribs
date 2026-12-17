@@ -6,6 +6,7 @@ import Icon from 'assets/Icon';
 import GenericFolder from 'assets/Generic_Folder.svg';
 import Drainage_Module_Icon from 'assets/Drainage_Module_Icon.svg';
 import Scalar_Dataset from 'assets/Scalar_Dataset_Active.svg';
+import UploadFailed from 'assets/tool_history_item_failure.svg';
 import TreeItem from "components/tree/TreeItem";
 import { datasetPropTypes, matchesUUID } from "components/tree/propTypes";
 import { ConfirmDeleteModal } from "components/dialogs/ConfirmDeleteModal";
@@ -14,6 +15,18 @@ import { MODEL_DATA_NAMES } from "constants/modelData";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, isHiddenDatasetType } from "constants/projectConstants";
 import RealizationOutputTreeItem from "./RealizationOutputTreeItem";
 import DownloadAction from "../actions/DownloadAction";
+
+// The statuses of a realization whose upload failed: Error (the upload job's own) and Failed (the workflow's)
+const FAILED_STATUSES = ["Error", "Failed"];
+
+/** What the tree says of a realization whose upload failed (its output stays openable), or null. */
+export const uploadFailure = (realization) => {
+  if (!FAILED_STATUSES.includes(realization.status)) {
+    return null;
+  }
+  const reason = realization.attributes?.upload_error;
+  return reason ? `The upload failed: ${reason}` : "The upload failed.";
+};
 
 const RealizationTreeItem = ({
   realization,
@@ -69,11 +82,16 @@ const RealizationTreeItem = ({
     setRealizationIndex(realizationIndex)
   }
 
+  const failure = uploadFailure(realization);
+
   return (
     <>
       <TreeItem
         title={realization.name}
-        icon={<Icon src={Scalar_Dataset} altText="Realization Data" width="20px" height="20px" />}
+        icon={failure
+          ? <Icon src={UploadFailed} altText="Upload failed" width="20px" height="20px" />
+          : <Icon src={Scalar_Dataset} altText="Realization Data" width="20px" height="20px" />}
+        tooltip={failure ? `${realization.name}\n${failure}` : null}
         uniqueId={realization.id}
         deletable
         renameable
@@ -155,6 +173,10 @@ RealizationTreeItem.propTypes = {
     name: PropTypes.string,
     scenario_name: PropTypes.string,
     scenario_id: matchesUUID,
+    status: PropTypes.string, // the realization's own status: Pending, Success, Error or Failed (null after a run)
+    attributes: PropTypes.shape({
+      upload_error: PropTypes.string, // why the upload failed
+    }),
     linked_datasets: PropTypes.arrayOf(
       PropTypes.shape({
         id: matchesUUID,

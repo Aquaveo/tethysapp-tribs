@@ -59,4 +59,12 @@ def test_run_ends_the_upload_in_error_when_the_output_was_not_all_collected(tmp_
         )
 
     realization.init.assert_called_once()
-    realization.set_status.assert_called_once_with('upload', Realization.STATUS_ERROR)
+    # The finalize job does not run after a failed job: the realization's own status is set here, with the reason
+    assert realization.set_status.call_args_list == [
+        mock.call('upload', Realization.STATUS_ERROR),
+        mock.call(Realization.ROOT_STATUS_KEY, Realization.STATUS_FAILED),
+    ]
+    realization.set_attribute.assert_called_once_with(
+        'upload_error', f'The output of the run in "salas.in" could not all be collected: {problem}'
+    )
+    session.commit.assert_called_once()

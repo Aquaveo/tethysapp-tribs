@@ -8,10 +8,12 @@ import { serialized_project } from "config/tests/mocks/projectContext";
 import { filterDatasets } from "../utils/DatasetCreation";
 import { DATASET_GROUPS } from "constants/projectConstants";
 
-function initAndRender(datasets = filterDatasets(serialized_project.datasets, DATASET_GROUPS.OTHER)) {
+function initAndRender(
+  datasets = filterDatasets(serialized_project.datasets, DATASET_GROUPS.OTHER), realizationFields = {}
+) {
   const user = userEvent.setup();
   const linked_datasets = serialized_project.scenarios[0].realizations[0].linked_datasets
-  const realization = makeRealization("Basin Tin", linked_datasets);
+  const realization = { ...makeRealization("Basin Tin", linked_datasets), ...realizationFields };
   const outputDatasets = datasets;
   const updateCallback = jest.fn();
   const openCallback = jest.fn();
@@ -142,4 +144,28 @@ it("Lists the realization's output datasets except the hidden types", () => {
   }
   expect(screen.queryByText("Control File")).not.toBeInTheDocument();
   expect(screen.queryByText("Hydrograph Runoff Types File")).not.toBeInTheDocument();
+});
+
+// The tooltip is the name and the reason on two lines: matched as it is, not with its white space collapsed
+const EXACT = { normalizer: (text) => text };
+
+describe("a realization whose upload failed", () => {
+  it.each(["Error", "Failed"])("is marked with the failure icon and says why (%s)", (status) => {
+    const reason = 'The output of the run in "salas.in" could not all be collected: no mesh.';
+    initAndRender(undefined, { status, attributes: { upload_error: reason } });
+    expect(screen.getByAltText("Upload failed")).toBeInTheDocument();
+    expect(screen.queryByAltText("Realization Data")).not.toBeInTheDocument();
+    expect(screen.getByTitle(`Basin Tin\nThe upload failed: ${reason}`, EXACT)).toHaveTextContent("Basin Tin");
+  });
+
+  it("is marked without a reason when none was recorded", () => {
+    initAndRender(undefined, { status: "Failed", attributes: {} });
+    expect(screen.getByTitle("Basin Tin\nThe upload failed.", EXACT)).toBeInTheDocument();
+  });
+
+  it.each(["Success", "Pending", null])("is not marked for the status %s", (status) => {
+    initAndRender(undefined, { status });
+    expect(screen.getByAltText("Realization Data")).toBeInTheDocument();
+    expect(screen.queryByAltText("Upload failed")).not.toBeInTheDocument();
+  });
 });
