@@ -3,6 +3,7 @@ import sys
 import traceback
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from tribs_adapter.common.job_args import loggable_args
 from tribs_adapter.resources import Scenario, Realization
 
 
@@ -45,5 +46,5 @@ def run(workflow, resource_db_url, resource_id, resource_type):
 if __name__ == '__main__':
     args = sys.argv
     args.pop(0)
-    sys.stdout.write(f'Args: {args}\n')
+    sys.stdout.write(f'Args: {loggable_args(args)}\n')
     run(*args)

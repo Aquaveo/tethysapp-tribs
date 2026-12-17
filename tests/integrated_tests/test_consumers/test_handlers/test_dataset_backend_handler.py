@@ -1176,7 +1176,7 @@ def _link_realization_with_runtime(session, dataset, runtime):
     session.commit()
     dataset.add_link(realization)
     session.commit()
-    return scenario
+    return scenario, realization
 
 
 @pytest.mark.asyncio
@@ -1187,12 +1187,13 @@ async def test_dataset_receive_mrf_timeseries_ends_at_the_runtime_of_its_realiza
     base name that ends in a digit, and a run of 10,000 hours or more has five digits of hours."""
     dataset = a_mrf_dataset_with_files
     project = await a_session.run_sync(_get_project, dataset)
-    scenario = await a_session.run_sync(_link_realization_with_runtime, dataset, 600)
+    scenario, realization = await a_session.run_sync(_link_realization_with_runtime, dataset, 600)
     try:
         async with make_communicator(project.id) as communicator:
             # salas0700_00.mrf: the name says 700 hours
             payload = await _request_output_timeseries(communicator, dataset, 'MAP')
         assert len(payload['x']) == 600 and payload['x'][-1] == 600.0
     finally:
-        await a_session.delete(scenario)  # and its realization
+        await a_session.delete(realization)
+        await a_session.delete(scenario)
         await a_session.commit()

@@ -1,4 +1,5 @@
 #!/opt/tethys-python
+import inspect
 import os
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from tethys_dataset_services.engines.geoserver_engine import GeoServerSpatialDatasetEngine
+from tribs_adapter.common.job_args import loggable_args
 from tribs_adapter.io.util import check_files_and_folders_for_filetype
 from tribs_adapter.resources import Scenario, Project
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
@@ -85,9 +87,12 @@ def run(
         resource_db_session and resource_db_session.close()
 
 
+# Where the GeoServer password is in the job's arguments: run(*args) binds them in the order of its parameters
+PASSWORD_POSITION = list(inspect.signature(run).parameters).index('geoserver_password')
+
 if __name__ == "__main__":
     args = sys.argv
     args.pop(0)
-    sys.stdout.write(f'Args: {args}\n')
+    sys.stdout.write(f'Args: {loggable_args(args, password_position=PASSWORD_POSITION)}\n')
     sys.stdout.write(f'GEOSERVER_CLUSTER_PORTS: {os.environ.get("GEOSERVER_CLUSTER_PORTS")}\n')
     run(*args)
