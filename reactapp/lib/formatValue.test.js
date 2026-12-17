@@ -16,6 +16,8 @@ it.each([
   [-1.23e14, "-123T"],
   [4.56e15, "4.56e+15"],
   [-1.7976931348623157e308, "-1.80e+308"],
+  [Infinity, "Infinity"],
+  [-Infinity, "-Infinity"],
 ])("writes the tick label of %s compactly", (value, label) => {
   expect(formatTick(value)).toBe(label);
 });
@@ -25,6 +27,8 @@ it.each([
   [-9999.99, "-9999.99"],
   [0, "0.00"],
   [0.00123, "0.0012"],
+  [-0, "0.00"],
+  [NaN, "NaN"],
 ])("writes the tick label of %s as any other value", (value, label) => {
   expect(formatTick(value)).toBe(label);
 });

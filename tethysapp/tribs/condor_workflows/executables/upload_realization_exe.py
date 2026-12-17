@@ -50,6 +50,27 @@ def check_collected_output(realization, input_file, model_root):
         )
 
 
+def record_failure(session, realization, resource_id, status_key, error):
+    """Mark the realization of a failed upload as failed, with the reason, so the project tree shows it as failed.
+
+    The finalize job, which sets the realization's own status from the upload's, does not run after a failed job, so
+    it is set here. The output already linked is kept. When the error left the session unusable (a failed flush), the
+    session is rolled back and the realization read again, so the failure is still recorded.
+    """
+    def mark(failed):
+        failed.set_status(status_key, Realization.STATUS_ERROR)
+        failed.set_status(Realization.ROOT_STATUS_KEY, Realization.STATUS_FAILED)
+        failed.set_attribute(UPLOAD_ERROR_ATTRIBUTE, str(error))
+
+    mark(realization)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        mark(session.query(Realization).get(resource_id))
+        session.commit()
+
+
 def run(
     resource_db_url, project_id, scenario_id, resource_id, input_archive, srid, geoserver_endpoint,
     geoserver_public_endpoint, geoserver_username, geoserver_password, status_key
@@ -71,6 +92,7 @@ def run(
         status_key(str): Name of status key to use for status updates on the Resource.
     """  # noqa: E501
     resource_db_session = None
+    realization = None
     try:
         make_session = sessionmaker()
         gs_engine = GeoServerSpatialDatasetEngine(
@@ -120,16 +142,11 @@ def run(
         sys.stdout.write(f'\nSuccessfully processed {resource_id}\n')
 
     except Exception as e:
-        if realization:
-            realization.set_status(status_key, Realization.STATUS_ERROR)
-            # The finalize job, which sets the realization's own status from the upload's, does not run after a
-            # failed job: set it here, with the reason, so the project tree shows the realization as failed
-            realization.set_status(Realization.ROOT_STATUS_KEY, Realization.STATUS_FAILED)
-            realization.set_attribute(UPLOAD_ERROR_ATTRIBUTE, str(e))
-            resource_db_session.commit()
         traceback.print_exc(file=sys.stderr)
         sys.stderr.write(type(e).__name__)
         sys.stderr.write(repr(e))
+        if realization:
+            record_failure(resource_db_session, realization, resource_id, status_key, e)
         raise e
     finally:
         resource_db_session and resource_db_session.close()

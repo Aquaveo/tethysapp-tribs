@@ -46,7 +46,7 @@ const SkippedFiles = ({ reasons }) => {
     >
       {count === 1 ? "1 file could not be read" : `${count} files could not be read`}; their points are not shown:
       <ul className="mb-0" style={{ paddingLeft: "1.25rem" }}>
-        {reasons.slice(0, SKIPPED_FILES_LISTED).map((reason) => <li key={reason}>{reason}</li>)}
+        {reasons.slice(0, SKIPPED_FILES_LISTED).map((reason, i) => <li key={`${i}-${reason}`}>{reason}</li>)}
       </ul>
       {more > 0 && <div>and {more} more.</div>}
     </div>
