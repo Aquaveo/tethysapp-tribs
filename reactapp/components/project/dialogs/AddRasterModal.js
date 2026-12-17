@@ -1,25 +1,19 @@
 import Form from "react-bootstrap/Form";
 import PropTypes from "prop-types";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import FormModal from "components/dialogs/FormModal";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, DATASET_TYPE_TO_NORMALIZED_STRING } from "constants/projectConstants";
 import SpatialDropdown from "../forms/SpatialDropdown";
+import useTypeOnOpen from "hooks/useTypeOnOpen";
 import removeZipExtension from "lib/removeZipExt";
 
 const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   const [rasterName, setRasterName] = useState("");
   const [rasterType, setRasterType] = useState("");
-
-  // A Model Control + button asks for the type its field takes: set it when the dialog opens, not while it is open
-  const wasShown = useRef(false);
-  useEffect(() => {
-    if (show && !wasShown.current) {
-      setRasterType(defaultType ?? "");
-    }
-    wasShown.current = show;
-  }, [show, defaultType]);
   const [spatial, setSpatial] = useState("");
+  // A Model Control + button asks for the type its field takes
+  useTypeOnOpen(show, defaultType, setRasterType);
 
   const nameInputRef = useRef(null);
   const fileInputRef = useRef(null);
