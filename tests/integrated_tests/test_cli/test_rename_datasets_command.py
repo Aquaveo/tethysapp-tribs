@@ -77,9 +77,7 @@ def test_rename_datasets_is_registered_on_the_tribs_cli():
     assert args.project_id == 'p1' and args.dry_run is True
 
 
-def test_renames_the_datasets_of_a_type_that_still_have_the_old_name(
-    db_session, outlet_datasets, mock_session, capsys
-):
+def test_renames_the_datasets_of_a_type_that_still_have_the_old_name(db_session, outlet_datasets, mock_session, capsys):
     status, out = run(capsys)
     assert status == 0
     assert f'2 dataset(s) to rename from "{OLD}" to "{NEW}":' in out
