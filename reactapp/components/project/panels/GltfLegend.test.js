@@ -23,6 +23,14 @@ it("labels a zero range like the server legend", () => {
   ]);
 });
 
+it("labels a range of large values compactly, so the labels do not run into each other", () => {
+  // the range of a basin averaged evapotranspiration in Sonia's screenshot (review of #31)
+  render(<GltfLegend rampName="viridis" min={-67048400000} max={0} />);
+  expect(screen.getAllByTestId("gltf-legend-tick").map((el) => el.textContent)).toEqual([
+    "-67B", "-50.3B", "-33.5B", "-16.8B", "0.00",
+  ]);
+});
+
 it("shows the bar without labels and a note when the dataset has no value range", () => {
   render(<GltfLegend rampName="turbo" />);
   expect(screen.queryAllByTestId("gltf-legend-tick")).toHaveLength(0);

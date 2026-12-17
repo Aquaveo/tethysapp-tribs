@@ -3,7 +3,7 @@ import { useId } from "react";
 
 import { rampStops } from "lib/colorRamps";
 import { ZERO_COLOR_CSS, isZeroOnLog, resolveColorScale, scalePosition, scaleTicks } from "lib/colorScale";
-import { formatValue } from "lib/formatValue";
+import { formatTick } from "lib/formatValue";
 
 const BAR_X = 10;
 const BAR_WIDTH = 300;
@@ -75,7 +75,7 @@ const GltfLegend = ({ rampName, min, max, scale: givenScale, variableName, title
             fontSize="11"
             data-testid="gltf-legend-tick"
           >
-            {formatValue(value)}
+            {formatTick(value)}
           </text>
         ))}
         {scale.zeroColor && (
