@@ -39,7 +39,6 @@ const LegendsPanel = () => {
           realizationName={entry.realizationName}
           onColorRampChange={entry.onColorRampChange}
           onColorScalesChange={entry.onColorScalesChange}
-          onColumnsChange={entry.onColumnsChange}
         />
       ))}
     </SlideSheet>

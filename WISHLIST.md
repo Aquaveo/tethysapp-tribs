@@ -113,25 +113,6 @@ Follow-ups that were noted but deliberately deferred. Newest at the bottom.
   - *`LegendCard.js` is long.* About 145 lines with 7 props, and the legend image callback nests four deep to
     build the url. Split out the ramp selector and the legend images, and extract a `legendImageUrl` helper.
 
-## Node output 3D columns
-
-Landed 2026-12-01 (FHMB III 1.1-3 feedback from ASU): Node Dynamic output can stand its values up as columns
-(`NodeColumns.js`, `lib/columns.js`; switch and height scale on the legend card, saved as `attributes.columns_3d`).
-Deferred:
-
-- **Stacked soil-profile column.** One column per node split into layers (e.g. unsaturated zone, saturated zone,
-  snow pack) instead of one value. Needs a choice of variables per layer from ASU.
-- **Voronoi-cell footprint.** Extrude the node's own Voronoi cell instead of a round column. The `_voi` file is not
-  attached to node output, and salas cells are about 20 m across, so this only reads when zoomed in.
-- **Keep the tilt when a column is clicked.** Selecting a node opens its plot, which replaces a tilted view by one
-  from overhead (see "Plot opening in a tilted view" below); from overhead the columns are discs. The columns make
-  that entry more worth doing.
-- **Column radius on screen.** The radius is fixed in meters (a share of the spread of the nodes, capped by the
-  spacing between them; for a lone outlet a share of the mesh extent), so columns are thin when the whole basin is
-  in view. A radius that follows the zoom would need the columns resized as the camera moves.
-- **Columns in the 2D and Columbus views.** They are hidden there: a primitive cannot be placed with a matrix
-  outside the 3D view.
-
 ## Hidden output datasets and plot selection
 
 Landed 2026-11-19 (FHMB III 1.1-3 feedback from ASU): the "Control File" and "Hydrograph Runoff Types File" output

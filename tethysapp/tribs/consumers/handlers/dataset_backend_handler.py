@@ -13,7 +13,7 @@ from tribs_adapter.common.output_variables import describe as describe_variable,
     split_unit_suffix
 from tribs_adapter.resources.dataset import DatasetTypes
 from ..backend_actions import BackendActions
-from ..exc import LinkedDatasetError
+from ..exc import LinkedDatasetError, ReportedError
 from .resource_backend_handler import ResourceBackendHandler as RBH
 
 log = logging.getLogger(__name__)
@@ -374,7 +374,8 @@ class DatasetBackendHandler(RBH):
             dataset (Dataset): Dataset to generate visualization for.
 
         Raises:
-            Exception: will delete the given dataset if an exception occurs and then raise it.
+            ReportedError: generating the visualization failed. The browser has been told, with the reason, and the
+                dataset is deleted.
         """
         await self.set_status(session, dataset, dataset.STATUS_PROCESSING)
         await self.send_processing_progress(
@@ -397,17 +398,18 @@ class DatasetBackendHandler(RBH):
             )
         except Exception as e:
             # Remove dataset and file collection if viz creation fails
+            message = f'Failed to generate visualization for "{dataset.name}".'
             await self.set_status(session, dataset, dataset.STATUS_ERROR)
             await self.send_processing_progress(
                 session=session,
                 for_action=action,
                 dataset=dataset,
                 status=dataset.STATUS_ERROR,
-                message=f'Failed to generate visualization for "{dataset.name}".',
+                message=message,
                 details=str(e),
             )
             await self._delete_dataset(session, dataset)
-            raise e
+            raise ReportedError(message) from e
 
     async def _remove_visualization(self, session, dataset):
         # Clean up viz
