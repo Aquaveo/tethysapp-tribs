@@ -25,10 +25,14 @@ const FileSelect = ({
     setShowAddGenericDataset,
   } = useContext(ModalContext);
 
-  const { setProjectObjectLocation } = useContext(ProjectObjectContext);
+  const { setProjectObjectLocation, setDataObject } = useContext(ProjectObjectContext);
 
   const handleButtonClick = () => {
     const datasetType = ProjectConstants.KEY_NAME_TO_GENERAL_DATASET_TYPE_MAP[label];
+    // Only the upload started now may fill this field, not one that arrived while another field's + was active
+    setDataObject((prev) => prev && Object.fromEntries(
+      Object.entries(prev).filter(([, data]) => data.objectLocation !== selectOptions.name)
+    ));
     setProjectObjectLocation(selectOptions.name);
     switch (datasetType) {
       case ProjectConstants.DATASET_GROUPS.MESH:

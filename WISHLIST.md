@@ -324,3 +324,28 @@ variables under "More variables". Deferred:
     instant, the maximum over the step or the mean over the step (rate variables defaulting to the maximum, with
     the legend saying which is shown); or the layer could be redrawn on every row, which matches the plot's time
     bar but lets storms flash by. No backend change is needed for either.
+
+## Streamflow at interior nodes
+
+Landed 2026-12 (FHMB III 1.1-3 Q, feedback from ASU): `OUTLETNODELIST` is chosen in Model Control and each interior
+node's `.qout` is a point of the "Streamflow" layer, with the point named in the plot header. Deferred:
+
+- **Pick the nodes in the app.** The node list is a file the user writes (count, then tRIBS node IDs) and uploads.
+  Picking stream nodes on the map, or from the reaches, and writing the list from the selection would spare them
+  looking IDs up in the Voronoi output.
+- **Interior points on a renumbered mesh.** A point is drawn at the input mesh's node with the ID tRIBS wrote, as
+  given. When tRIBS renumbers the mesh (every OPTMESHINPUT but 9), that is not the node the series is for; placing
+  points from the output mesh is the output-mesh work (OP #25043).
+
+## Model Control uploads (+ button)
+
+Found with the Q2 fix (2026-12): a dataset uploaded with a file select's + button is now selected when it arrives,
+and its Add dialog opens with the field's type. Deferred (independent review of that fix):
+
+- **A cancelled Add leaves the field pending.** `projectObjectLocation` stays set when the Add dialog is cancelled,
+  so a later upload from the project tree is recorded for that field (and selected in it the next time Model Control
+  is open) and opens with that field's type preselected. Clear it when an Add dialog closes without submitting; the
+  select then has to match uploads by their own `objectLocation` rather than the current location.
+- **Move the upload tracking out of `SelectInput`.** Every `SelectInput` (enum dropdowns too) subscribes to
+  `ProjectObjectContext` for logic only `FileSelect` needs. A `useSelectUploadedDataset(name, setValue)` hook called
+  by `FileSelect` would keep it in one place.
