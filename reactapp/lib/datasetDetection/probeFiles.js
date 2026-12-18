@@ -17,6 +17,7 @@ const TEXT_BYTES = {
 const NOT_GRID_EXTENSIONS = new Set([
   ".prj", ".aux.xml", ".xml", ".sdf", ".mdf", ".mdi", ".dat", ".nol", ".gdf", ".sdt", ".ldt", ".tif", ".tiff", ".zip",
   ".shp", ".shx", ".dbf", ".cpg", ".sbn", ".sbx", ".meshb", ".nodes", ".edges", ".tri", ".z", ".in", ".md",
+  ".tfw", ".tifw", ".ovr", ".msk",
 ]);
 // An ESRI ASCII grid starts with its column count
 const GRID_HEADER = /^\s*ncols\s+\d+/i;
@@ -27,20 +28,48 @@ const GRID_SAMPLE_BYTES = 64 * 1024;
 // A choice of more files than this is not checked for grids
 const MAX_GRID_CHECKS = 1000;
 
+/** The no-data value an ESRI ASCII grid's header declares, as text, or null. */
+export const gridNodata = (text) => /^\s*nodata_value\s+(\S+)/im.exec(text)?.[1] ?? null;
+
 /**
- * Whether the values of a sample of an ESRI ASCII grid hold a decimal (a point or an exponent). Header lines (a
- * keyword, then its value) are skipped, and so is the last value of a sample that may cut it short.
+ * Whether the values of a sample of an ESRI ASCII grid hold a decimal (a point or an exponent): true or false, or
+ * null when the sample has no value but the no-data value (a clipped grid starts with rows of it). Header lines (a
+ * keyword, then its value) are skipped, and so are the first and last values of a sample that may cut them.
+ *
+ * @param {string} text - the sample.
+ * @param {{nodata?: string|null, cutStart?: boolean, cutEnd?: boolean}} [options]
+ * @returns {boolean|null}
  */
-export function gridHasDecimals(text, cutShort = false) {
+export function gridHasDecimals(text, { nodata = null, cutStart = false, cutEnd = false } = {}) {
   const values = text
     .split(/\r?\n/)
     .filter((line) => !/^\s*[a-z]/i.test(line))
     .flatMap((line) => line.trim().split(/\s+/))
     .filter(Boolean);
-  if (cutShort) {
+  if (cutStart) {
+    values.shift();
+  }
+  if (cutEnd) {
     values.pop();
   }
-  return values.some((value) => /[.e]/i.test(value));
+  const data = nodata === null ? values : values.filter((value) => Number(value) !== Number(nodata));
+  return data.length ? data.some((value) => /[.e]/i.test(value)) : null;
+}
+
+/**
+ * Whether an ESRI ASCII grid's values hold a decimal, from a sample of its start and, when that has only no-data
+ * values, one of its middle; null when neither has another value.
+ */
+async function gridFileHasDecimals(file) {
+  const head = await readBlobText(file, GRID_SAMPLE_BYTES);
+  const nodata = gridNodata(head);
+  const decimals = gridHasDecimals(head, { nodata, cutEnd: file.size > GRID_SAMPLE_BYTES });
+  if (decimals !== null || file.size <= GRID_SAMPLE_BYTES) {
+    return decimals;
+  }
+  const start = Math.floor(file.size / 2);
+  const middle = await readBlobText(file.slice(start), GRID_SAMPLE_BYTES);
+  return gridHasDecimals(middle, { nodata, cutStart: true, cutEnd: start + GRID_SAMPLE_BYTES < file.size });
 }
 
 /** The extension of a file name, lower case, with ".aux.xml" as one ("payson.PRJ" -> ".prj"). */
@@ -65,7 +94,8 @@ const textBytes = (name) => TEXT_BYTES[extensionOf(name)];
  *   it is small (see listZip).
  * - tiff: `{ name, image }` of the first GeoTIFF chosen (see readTiffHeader); not read inside zips.
  * - grids: `{ names, float }`: the names of the files that are ESRI ASCII grids, and whether the first grids'
- *   values hold a decimal (true as soon as one does; null when no values were read). Not read inside zips.
+ *   values hold a decimal (true as soon as one does; null when no value but no-data ones was read). Not read
+ *   inside zips.
  * A file that cannot be read adds its name and nothing else.
  *
  * @param {File[]} files
@@ -78,8 +108,10 @@ export async function probeFiles(files) {
     }
     probe.grids.names.push(file.name);
     if (probe.grids.names.length <= GRID_SAMPLES && probe.grids.float !== true) {
-      const decimals = gridHasDecimals(await readBlobText(file, GRID_SAMPLE_BYTES), file.size > GRID_SAMPLE_BYTES);
-      probe.grids.float = decimals || (probe.grids.float ?? false);
+      const decimals = await gridFileHasDecimals(file);
+      if (decimals !== null) {
+        probe.grids.float = decimals || (probe.grids.float ?? false);
+      }
     }
   };
   const checkGrids = files.length <= MAX_GRID_CHECKS;

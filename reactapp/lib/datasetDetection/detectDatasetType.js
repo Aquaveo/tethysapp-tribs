@@ -5,7 +5,7 @@ const MESH_EXTENSIONS = [".nodes", ".edges", ".tri", ".z"];
 const SHAPEFILE_EXTENSIONS = [".shp", ".shx", ".dbf"];
 const GEOTIFF_EXTENSIONS = [".tif", ".tiff"];
 // Files that go with any data and say nothing of its type
-const SIDECAR_EXTENSIONS = [".prj", ".aux.xml", ".xml", ".txt", ".md"];
+const SIDECAR_EXTENSIONS = [".prj", ".aux.xml", ".xml", ".txt", ".md", ".tfw", ".tifw", ".ovr", ".msk"];
 // The raster types by format, then by whether the values are floating point, then by whether there are several files
 const RASTER_TYPES = {
   geotiff: {

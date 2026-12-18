@@ -62,6 +62,36 @@ describe("ESRI ASCII grids", () => {
     expect(probe.grids).toEqual({ names: ["p1.txt", "p2.txt"], float: true });
   });
 
+  it("looks past the no-data rows a clipped grid starts with, to its middle", async () => {
+    const nodataRows = "-9999 ".repeat(20000);
+    const dem = file("dem.asc", grid(`${nodataRows}\n${nodataRows}\n1520.25 1521.5 1519.75\n${nodataRows}`));
+
+    expect((await probeFiles([dem])).grids).toEqual({ names: ["dem.asc"], float: true });
+  });
+
+  it("leaves the kind unknown for a grid with no value but no-data ones", async () => {
+    const probe = await probeFiles([file("empty.asc", grid("-9999 -9999 -9999\n-9999 -9999 -9999"))]);
+
+    expect(probe.grids).toEqual({ names: ["empty.asc"], float: null });
+  });
+
+  it("does not take a value cut at the end of a grid's sample for a decimal", async () => {
+    // 64 KB of integers, the last cut to "2." by the sample's end
+    const values = "1 ".repeat(32767);
+    const probe = await probeFiles([file("lc.asc", `${grid("")}${values.slice(0, 65536 - grid("").length - 2)}2.5 3`)]);
+
+    expect(probe.grids.float).toBe(false);
+  });
+
+  it("stops reading values once a grid has a decimal", async () => {
+    const readText = jest.spyOn(File.prototype, "slice");
+    await probeFiles([file("p1.txt", grid("0.5 0 0")), file("p2.txt", grid("0 0 0"))]);
+
+    // the header of each, and the values of the first only
+    expect(readText).toHaveBeenCalledTimes(3);
+    readText.mockRestore();
+  });
+
   it("does not take for grids files that don't start with ncols, or that are of a known type", async () => {
     const probe = await probeFiles([file("notes.csv", "a,b\n1.5,2"), file("n.dat", grid("1 2 3"))]);
 
@@ -71,12 +101,15 @@ describe("ESRI ASCII grids", () => {
 
 describe("gridHasDecimals", () => {
   it.each([
-    ["integers", "ncols 2\nNODATA_value -9999\n1 2\n-9999 4\n", false, false],
-    ["a decimal point", "ncols 2\ncellsize 30.5\n1 2.5\n", false, true],
-    ["an exponent", "ncols 2\n1 2E-3\n", false, true],
-    ["a header decimal only", "ncols 2\nxllcorner 330744.91\ncellsize 30.5\n1 2\n", false, false],
-    ["the cut value of a sample cut short", "ncols 2\n1 2\n3 4.", true, false],
-  ])("tells %s", (_, text, cutShort, decimals) => {
-    expect(gridHasDecimals(text, cutShort)).toBe(decimals);
+    ["integers", "ncols 2\nNODATA_value -9999\n1 2\n-9999 4\n", {}, false],
+    ["a decimal point", "ncols 2\ncellsize 30.5\n1 2.5\n", {}, true],
+    ["an exponent", "ncols 2\n1 2E-3\n", {}, true],
+    ["a header decimal only", "ncols 2\nxllcorner 330744.91\ncellsize 30.5\n1 2\n", {}, false],
+    ["the cut value of a sample cut short", "ncols 2\n1 2\n3 4.", { cutEnd: true }, false],
+    ["the cut first value of a sample from the middle", ".5 2\n3 4\n", { cutStart: true }, false],
+    ["values beside the no-data ones", "ncols 2\n-9999.0 -9999\n12.5 3\n", { nodata: "-9999" }, true],
+    ["no value but no-data ones", "ncols 2\n-9999 -9999\n-9999 -9999\n", { nodata: "-9999" }, null],
+  ])("tells %s", (_, text, options, decimals) => {
+    expect(gridHasDecimals(text, options)).toBe(decimals);
   });
 });
