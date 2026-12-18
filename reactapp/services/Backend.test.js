@@ -7,7 +7,7 @@ import { mockBackend, mockBackendAfterEach } from "config/tests/mocks/backend";
 import apiClient, { getFreshAccessToken, redirectToLogin } from "react-tethys/services/api/client";
 import {
   UPLOAD_CONCURRENCY, UPLOAD_MAX_CHUNKS, UPLOAD_MAX_FILES, UPLOAD_MAX_NAME_BYTES, UPLOAD_PIECE_SIZE, UPLOAD_RETRIES,
-  planUpload,
+  UPLOAD_UNEXPECTED_ERROR, UploadRefusedError, planUpload,
 } from "services/Backend";
 
 jest.mock("react-tethys/services/api/client", () => ({
@@ -212,6 +212,7 @@ describe("File uploads", () => {
     apiClient.post.mockResolvedValue({});
     jest.spyOn(toast, "error").mockImplementation(() => {});
     jest.spyOn(toast, "dismiss").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -304,11 +305,16 @@ describe("File uploads", () => {
     backend.uploadRetryDelayMs = 0;
     const progress = jest.fn();
     backend.on(backend.actions.UPLOAD_FILE_PROGRESS, progress);
-    apiClient.post.mockRejectedValue({ message: "Request failed", response: { status: 503 } });
+    const serverError = { message: "Request failed with status code 503", response: { status: 503 } };
+    apiClient.post.mockRejectedValue(serverError);
 
     const actionId = backend.do(backend.actions.DATASET_CREATE, { files: [new File(["abc"], "a.txt")] });
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    // The general message for the user, and the details in the console
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      `Upload failed for a.txt: ${UPLOAD_UNEXPECTED_ERROR}`, expect.anything()
+    ));
+    expect(console.error).toHaveBeenCalledWith("Upload failed for a.txt:", serverError);
     expect(chunkCalls()).toHaveLength(UPLOAD_RETRIES + 1);
     expect(completeCalls()).toHaveLength(0);
     expect(backend.pendingActions[actionId]).toBeUndefined();
@@ -323,8 +329,32 @@ describe("File uploads", () => {
     const actionId = backend.do(backend.actions.DATASET_CREATE, { files: [new File(["abc"], "a.txt")] });
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Upload failed for a.txt: Bad", expect.anything()));
+    expect(console.error).not.toHaveBeenCalled();
     expect(chunkCalls()).toHaveLength(1);
     expect(backend.pendingActions[actionId]).toBeUndefined();
+    expect(server).toHaveReceivedMessages([]);
+  });
+
+  it.each([
+    ["a dropped connection", new Error("Network Error")],
+    ["a server error with a page for a body", {
+      message: "Request failed with status code 500", response: { status: 500, data: "<html>Server Error</html>" },
+    }],
+    ["a refusal with no reason given", { message: "Request failed with status code 413", response: { status: 413 } }],
+    ["a reason that is not text", {
+      message: "Request failed with status code 400", response: { status: 400, data: { error: { code: 7 } } },
+    }],
+  ])("Shows the general message for %s, with the details in the console", async (_, error) => {
+    const { server, backend } = await mockBackend();
+    backend.uploadRetryDelayMs = 0;
+    apiClient.post.mockRejectedValue(error);
+
+    backend.do(backend.actions.DATASET_CREATE, { files: [new File(["abc"], "model.zip")] });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      `Upload failed for model.zip: ${UPLOAD_UNEXPECTED_ERROR}`, expect.anything()
+    ));
+    expect(console.error).toHaveBeenCalledWith("Upload failed for model.zip:", error);
     expect(server).toHaveReceivedMessages([]);
   });
 
@@ -401,6 +431,7 @@ describe("File uploads", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
       'Upload failed for 2 files: more than one file is named "x.txt"', expect.anything()
     ));
+    expect(console.error).not.toHaveBeenCalled();
     expect(apiClient.post).not.toHaveBeenCalled();
     expect(server).toHaveReceivedMessages([]);
   });
@@ -430,6 +461,7 @@ describe("planUpload", () => {
     ["a file with too many pieces", () => [sizedFile("huge.bin", UPLOAD_MAX_CHUNKS * UPLOAD_PIECE_SIZE + 1)], /larger/],
   ])("Refuses %s", (_, files, message) => {
     expect(() => planUpload(files())).toThrow(message);
+    expect(() => planUpload(files())).toThrow(UploadRefusedError);
   });
 
   it("Accepts files at the limits", () => {

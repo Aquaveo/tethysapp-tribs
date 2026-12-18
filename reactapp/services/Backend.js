@@ -15,6 +15,12 @@ export const UPLOAD_RETRY_DELAY_MS = 1000;
 export const UPLOAD_MAX_FILES = 500;
 export const UPLOAD_MAX_CHUNKS = 1024;
 export const UPLOAD_MAX_NAME_BYTES = 200;
+// Shown when an upload fails for a reason the user can't act on (a server error, a dropped connection); the details go
+// to the console. The same wording as the server's message for an unexpected error on the websocket.
+export const UPLOAD_UNEXPECTED_ERROR = "Something went wrong. Try again, and reload the page if it keeps happening.";
+
+/** An upload refused in the browser for a reason the user can act on. Its message is shown to the user as it is. */
+export class UploadRefusedError extends Error {}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -40,27 +46,28 @@ async function withRetries(request, signal, delayMs = UPLOAD_RETRY_DELAY_MS) {
 /**
  * Check ``files`` against the server's limits and split them into pieces.
  *
- * Returns ``{ files: [{ name, numChunks }], pieces: [{ file, numChunks, currChunk, blob }] }``, or throws an Error
- * naming the problem. An empty file is one empty piece, so the server still creates it.
+ * Returns ``{ files: [{ name, numChunks }], pieces: [{ file, numChunks, currChunk, blob }] }``, or throws an
+ * UploadRefusedError naming the problem. An empty file is one empty piece, so the server still creates it.
  */
 export function planUpload(files) {
   if (files.length > UPLOAD_MAX_FILES) {
-    throw new Error(`an upload may have at most ${UPLOAD_MAX_FILES} files`);
+    throw new UploadRefusedError(`an upload may have at most ${UPLOAD_MAX_FILES} files`);
   }
   const seen = new Set();
   const plan = { files: [], pieces: [] };
   for (const file of files) {
     if (seen.has(file.name)) {
       // Pieces are stored by file name, so two files with one name would overwrite each other.
-      throw new Error(`more than one file is named "${file.name}"`);
+      throw new UploadRefusedError(`more than one file is named "${file.name}"`);
     }
     seen.add(file.name);
     if (new Blob([file.name]).size > UPLOAD_MAX_NAME_BYTES) {  // UTF-8 bytes, as the server counts
-      throw new Error(`the file name "${file.name}" is too long`);
+      throw new UploadRefusedError(`the file name "${file.name}" is too long`);
     }
     const numChunks = Math.max(1, Math.ceil(file.size / UPLOAD_PIECE_SIZE));
     if (numChunks > UPLOAD_MAX_CHUNKS) {
-      throw new Error(`"${file.name}" is larger than ${UPLOAD_MAX_CHUNKS * UPLOAD_PIECE_SIZE / 1024 ** 3} GB`);
+      const maxGb = UPLOAD_MAX_CHUNKS * UPLOAD_PIECE_SIZE / 1024 ** 3;
+      throw new UploadRefusedError(`"${file.name}" is larger than ${maxGb} GB`);
     }
     plan.files.push({ name: file.name, numChunks });
     for (let i = 0; i < numChunks; i++) {
@@ -407,7 +414,19 @@ export default class Backend {
         redirectToLogin();
         return;
       }
-      const reason = error.response?.data?.error ?? error.message;
+      // A refusal has a message written for the user: the upload endpoints send one in ``error``, and planUpload
+      // throws one. Anything else (a server error, a dropped connection) gets the general message, with the details
+      // in the console.
+      const serverReason = error.response?.data?.error;
+      let reason;
+      if (error instanceof UploadRefusedError) {
+        reason = error.message;
+      } else if (typeof serverReason === "string" && serverReason) {
+        reason = serverReason;
+      } else {
+        console.error(`Upload failed for ${label}:`, error);
+        reason = UPLOAD_UNEXPECTED_ERROR;
+      }
       toast.error(`Upload failed for ${label}: ${reason}`, {
         position: "top-right",
         autoClose: false,
