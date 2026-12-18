@@ -4,24 +4,27 @@ import { useRef, useState } from "react";
 
 import FormModal from "components/dialogs/FormModal";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, DATASET_TYPE_TO_NORMALIZED_STRING } from "constants/projectConstants";
-import SpatialDropdown from "../forms/SpatialDropdown";
-import useTypeOnOpen from "hooks/useTypeOnOpen";
+import SrsField from "../forms/SrsField";
+import useDatasetFileDetection from "hooks/useDatasetFileDetection";
 import removeZipExtension from "lib/removeZipExt";
 
-const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
+// The types this dialog offers
+const RASTER_TYPES = Object.keys(DATASET_TYPE_MAPS).filter((type) => DATASET_TYPE_MAPS[type] === DATASET_GROUPS.RASTER);
+
+const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType, suggestedSrid }) => {
   const [rasterName, setRasterName] = useState("");
-  const [rasterType, setRasterType] = useState("");
-  const [spatial, setSpatial] = useState("");
-  // A Model Control + button asks for the type its field takes
-  useTypeOnOpen(show, defaultType, setRasterType);
+  // The type and spatial reference the chosen files tell, unless the user (or a Model Control + button) set them
+  const detection = useDatasetFileDetection({
+    show, requestedType: defaultType, allowedTypes: RASTER_TYPES, suggestedSrid,
+  });
+  const { type: rasterType, srid: spatial } = detection;
 
   const nameInputRef = useRef(null);
   const fileInputRef = useRef(null);
 
   const resetFields = () => {
     setRasterName("");
-    setRasterType("");
-    setSpatial("");
+    detection.reset();
   };
 
   const handleClose = () => {
@@ -29,6 +32,8 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   };
 
   const handleFileChange = (event, setFormValidated) => {
+    detection.onFilesSelected(event.target.files);
+
     // Derive default geom name from file name
     let fileName = removeZipExtension(event.target.files[0].name);
 
@@ -44,11 +49,7 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
 
   const handleRasterTypeChange = (event) => {
     event.preventDefault();
-    setRasterType(event.target.value)
-  }
-
-  const handleSpatialChange = (option) => {
-    setSpatial(option.value)
+    detection.onTypeChosen(event.target.value);
   }
 
   const handleSubmit = (event) => {
@@ -123,12 +124,9 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
               isInvalid={formValidated && !rasterType}
             >
               <option value="">Select a Raster Type</option>
-              {Object.keys(DATASET_TYPE_MAPS)
-                .filter((type) => DATASET_TYPE_MAPS[type] === DATASET_GROUPS.RASTER)
-                .map((type) => (
-                  <option key={type} value={type}>{DATASET_TYPE_TO_NORMALIZED_STRING[type]}</option>
-                ))
-              }
+              {RASTER_TYPES.map((type) => (
+                <option key={type} value={type}>{DATASET_TYPE_TO_NORMALIZED_STRING[type]}</option>
+              ))}
             </Form.Control>
             {formValidated && !rasterType && (
               <Form.Control.Feedback type="invalid">
@@ -136,10 +134,12 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
               </Form.Control.Feedback>
             )}
           </Form.Group>
-          <Form.Group className="mb-3" controlId="spatial-reference-system-control">
-            <Form.Label>Spatial Reference System</Form.Label>
-            <SpatialDropdown onSelect={handleSpatialChange} select={spatial} />
-          </Form.Group>
+          <SrsField
+            srid={spatial}
+            source={detection.sridSource}
+            from={detection.sridFrom}
+            onChange={detection.onSridChosen}
+          />
         </>
       )}
     </FormModal>
@@ -148,6 +148,7 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType }) => {
 
 AddRasterModal.propTypes = {
   defaultType: PropTypes.string,
+  suggestedSrid: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   onSubmit: PropTypes.func,
   onClose: PropTypes.func,
   show: PropTypes.bool,

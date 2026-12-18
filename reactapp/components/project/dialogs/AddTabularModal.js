@@ -4,21 +4,26 @@ import { useRef, useState } from "react";
 
 import FormModal from "components/dialogs/FormModal";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, DATASET_TYPE_TO_NORMALIZED_STRING } from "constants/projectConstants";
-import useTypeOnOpen from "hooks/useTypeOnOpen";
+import useDatasetFileDetection from "hooks/useDatasetFileDetection";
 import removeZipExtension from "lib/removeZipExt";
+
+// The types this dialog offers
+const TABULAR_TYPES = Object.keys(DATASET_TYPE_MAPS).filter((type) => DATASET_TYPE_MAPS[type] === DATASET_GROUPS.TABULAR);
 
 const AddTabularModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   const [tabularName, setTabularName] = useState("");
-  const [tabularType, setTabularType] = useState("");
-  // A Model Control + button asks for the type its field takes
-  useTypeOnOpen(show, defaultType, setTabularType);
+  // The type the chosen files tell, unless the user (or a Model Control + button) set it
+  const detection = useDatasetFileDetection({
+    show, requestedType: defaultType, allowedTypes: TABULAR_TYPES, detectSrid: false,
+  });
+  const { type: tabularType } = detection;
 
   const nameInputRef = useRef();
   const fileInputRef = useRef();
 
   const resetFields = () => {
     setTabularName("");
-    setTabularType("");
+    detection.reset();
   };
 
   const handleClose = () => {
@@ -26,6 +31,8 @@ const AddTabularModal = ({ onSubmit, onClose, show = false, defaultType }) => {
   };
 
   const handleFileChange = (event, setFormValidated) => {
+    detection.onFilesSelected(event.target.files);
+
     // Derive default geom name from file name
     let fileName = removeZipExtension(event.target.files[0].name);
 
@@ -41,7 +48,7 @@ const AddTabularModal = ({ onSubmit, onClose, show = false, defaultType }) => {
 
   const handleTabularTypeChange = (event) => {
     event.preventDefault();
-    setTabularType(event.target.value)
+    detection.onTypeChosen(event.target.value);
   }
 
   const handleSubmit = (event) => {
@@ -115,12 +122,9 @@ const AddTabularModal = ({ onSubmit, onClose, show = false, defaultType }) => {
               isInvalid={formValidated && !tabularType}
             >
               <option value="">Select a Tabular Dataset Type</option>
-              {Object.keys(DATASET_TYPE_MAPS)
-                .filter((type) => DATASET_TYPE_MAPS[type] === DATASET_GROUPS.TABULAR)
-                .map((type) => (
-                  <option key={type} value={type}>{DATASET_TYPE_TO_NORMALIZED_STRING[type]}</option>
-                ))
-              }
+              {TABULAR_TYPES.map((type) => (
+                <option key={type} value={type}>{DATASET_TYPE_TO_NORMALIZED_STRING[type]}</option>
+              ))}
             </Form.Control>
             {formValidated && !tabularType && (
               <Form.Control.Feedback type="invalid">
