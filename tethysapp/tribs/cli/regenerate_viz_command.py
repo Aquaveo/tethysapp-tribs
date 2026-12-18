@@ -8,8 +8,8 @@ import logging
 import sys
 
 from tethysapp.tribs.cli.cli_helpers import (
-    add_dataset_filter_arguments, make_session, make_spatial_manager, parse_dataset_type, print_error, print_header,
-    print_info, print_success, print_warning, select_datasets
+    add_dataset_filter_arguments, add_gs_public_url_argument, make_session, make_spatial_manager, parse_dataset_type,
+    print_error, print_header, print_info, print_success, print_warning, select_datasets
 )
 
 log = logging.getLogger(f'tethys.apps.{__name__}')
@@ -34,6 +34,7 @@ def add_regenerate_viz_parser(subparsers):
         help='GeoServer url to geoserver rest endpoint '
         '(e.g.: "http://admin:geoserver@localhost:8181/geoserver/rest/").'
     )
+    add_gs_public_url_argument(parser)
     add_dataset_filter_arguments(parser, verb='regenerated')
     parser.set_defaults(func=main)
     return parser
@@ -91,7 +92,7 @@ def regenerate_viz(arguments):
             print_info('Dry run: nothing regenerated.')
             return 0
 
-        spatial_manager = make_spatial_manager(arguments.gsurl)
+        spatial_manager = make_spatial_manager(arguments.gsurl, public_url=arguments.gs_public_url)
         for dataset in datasets:
             # Kept as a string: the instance is expired by later commits and detached once the session closes.
             dataset_id = str(dataset.id)
