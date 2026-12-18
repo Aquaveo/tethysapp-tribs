@@ -1,4 +1,4 @@
-import { PHOTOMETRIC_RGB } from "./tiffHeader";
+import { PHOTOMETRIC_RGB, SAMPLE_FORMAT_FLOAT } from "./tiffHeader";
 import { extensionOf } from "./probeFiles";
 
 const MESH_EXTENSIONS = [".nodes", ".edges", ".tri", ".z"];
@@ -6,6 +6,17 @@ const SHAPEFILE_EXTENSIONS = [".shp", ".shx", ".dbf"];
 const GEOTIFF_EXTENSIONS = [".tif", ".tiff"];
 // Files that go with any data and say nothing of its type
 const SIDECAR_EXTENSIONS = [".prj", ".aux.xml", ".xml", ".txt", ".md"];
+// The raster types by format, then by whether the values are floating point, then by whether there are several files
+const RASTER_TYPES = {
+  geotiff: {
+    true: { false: "RASTER_CONT_GEOTIFF", true: "RASTER_CONT_GEOTIFF_TIMESERIES" },
+    false: { false: "RASTER_DISC_GEOTIFF", true: "RASTER_DISC_GEOTIFF_TIMESERIES" },
+  },
+  ascii: {
+    true: { false: "RASTER_CONT_ASCII", true: "RASTER_CONT_ASCII_TIMESERIES" },
+    false: { false: "RASTER_DISC_ASCII", true: "RASTER_DISC_ASCII_TIMESERIES" },
+  },
+};
 
 const stem = (name) => name.slice(0, name.length - extensionOf(name).length);
 const firstLine = (text) => text?.split(/\r?\n/).find((line) => line.trim() !== "") ?? null;
@@ -63,6 +74,22 @@ const RULES = [
   },
   // A grid data file, with the grids it names
   ({ has }) => (has(".gdf") ? "TRIBS_GRID_DATA" : null),
+  // Single-band GeoTIFFs only, or ESRI ASCII grids only: one is a raster, more a series. Floating point values are
+  // taken for continuous and integers for discrete (a guess: integer elevations or rainfall are continuous too).
+  ({ byExtension, dataNames, tiff, grids }) => {
+    const series = dataNames.length > 1;
+    const tiffs = GEOTIFF_EXTENSIONS.flatMap(byExtension);
+    if (tiffs.length && tiffs.length === dataNames.length) {
+      if (!tiff || tiff.image.samplesPerPixel !== 1) {
+        return null;
+      }
+      return RASTER_TYPES.geotiff[tiff.image.sampleFormat === SAMPLE_FORMAT_FLOAT][series];
+    }
+    if (grids.names.length && grids.names.length === dataNames.length && grids.float !== null) {
+      return RASTER_TYPES.ascii[grids.float][series];
+    }
+    return null;
+  },
   // One RGB GeoTIFF (photographs: three or more samples of red, green and blue)
   ({ byExtension, tiff, dataNames }) => {
     const tiffs = GEOTIFF_EXTENSIONS.flatMap(byExtension);
@@ -76,10 +103,10 @@ const RULES = [
 
 /**
  * The dataset type the chosen files are, when exactly one type fits and the dialog offers it; null otherwise
- * (no type fits, more than one does, or the one that fits is another dialog's). Continuous and discrete rasters
- * cannot be told apart from their files, so a single-band raster or a raster series is never given a type.
+ * (no type fits, more than one does, or the one that fits is another dialog's).
  *
- * @param {{names: string[], texts: Object<string, string>, tiff: object|null}} probe - see probeFiles.
+ * @param {{names: string[], texts: Object<string, string>, tiff: object|null, grids: object}} probe - see
+ *   probeFiles.
  * @param {string[]} allowedTypes - the types the dialog offers.
  * @returns {string|null}
  */
@@ -89,6 +116,7 @@ export function detectDatasetType(probe, allowedTypes) {
     return null;
   }
   const extensions = new Set(names.map(extensionOf));
+  const grids = probe.grids ?? { names: [], float: null };
   const stems = new Map();
   for (const name of names) {
     const key = stem(name);
@@ -96,7 +124,9 @@ export function detectDatasetType(probe, allowedTypes) {
   }
   const evidence = {
     names,
-    dataNames: names.filter((name) => !SIDECAR_EXTENSIONS.includes(extensionOf(name))),
+    // An ESRI ASCII grid is data whatever its extension (rainfall grids are often .txt)
+    dataNames: names.filter((name) => !SIDECAR_EXTENSIONS.includes(extensionOf(name)) || grids.names.includes(name)),
+    grids,
     stems,
     texts: probe.texts ?? {},
     tiff: probe.tiff,

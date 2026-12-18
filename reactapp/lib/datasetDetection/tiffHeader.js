@@ -3,6 +3,7 @@ import { readBlob } from "./readBlob";
 // The tags read from the first image of a TIFF
 const PHOTOMETRIC = 262;
 const SAMPLES_PER_PIXEL = 277;
+const SAMPLE_FORMAT = 339;
 const GEO_KEY_DIRECTORY = 34735;
 // The GeoTIFF keys of the spatial reference
 export const PROJECTED_CRS_KEY = 3072;
@@ -12,6 +13,8 @@ const CRS_KEYS = [PROJECTED_CRS_KEY, GEOGRAPHIC_CRS_KEY];
 const NOT_AN_EPSG_CODE = [0, 32767];
 // Photometric interpretation of RGB pixels
 export const PHOTOMETRIC_RGB = 2;
+// Sample format of floating point pixels (1 and 2 are unsigned and signed integers, 1 when the tag is absent)
+export const SAMPLE_FORMAT_FLOAT = 3;
 
 // The byte size of each TIFF field type
 const TYPE_SIZES = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 16: 8, 17: 8, 18: 8 };
@@ -38,9 +41,9 @@ class Reader {
 
 /**
  * The image description a dataset type and spatial reference can be told from, read from the header and the
- * first image directory of a TIFF only (the pixels are never read): `{ samplesPerPixel, photometric, geoKeys }`,
- * with geoKeys holding the GeoTIFF keys of the spatial reference it has (`{ 3072: 26912 }`). Classic TIFF and
- * BigTIFF, in either byte order.
+ * first image directory of a TIFF only (the pixels are never read): `{ samplesPerPixel, sampleFormat, photometric,
+ * geoKeys }`, with geoKeys holding the GeoTIFF keys of the spatial reference it has (`{ 3072: 26912 }`). Classic
+ * TIFF and BigTIFF, in either byte order.
  *
  * @param {Blob} blob - the file.
  * @returns {Promise<object|null>} null when the file is not a TIFF or cannot be read.
@@ -112,12 +115,14 @@ async function readFirstImage(blob, littleEndian, { countSize, entrySize, valueS
     return Array.from({ length: n }, (_, i) => source.uint(start + i * size, size));
   };
 
-  const image = { samplesPerPixel: 1, photometric: null, geoKeys: {} };
+  const image = { samplesPerPixel: 1, sampleFormat: 1, photometric: null, geoKeys: {} };
   for (let i = 0; i < count; i += 1) {
     const at = i * entrySize;
     const tag = reader.uint(at, 2);
     if (tag === SAMPLES_PER_PIXEL) {
       image.samplesPerPixel = (await values(at))?.[0] ?? image.samplesPerPixel;
+    } else if (tag === SAMPLE_FORMAT) {
+      image.sampleFormat = (await values(at))?.[0] ?? image.sampleFormat;
     } else if (tag === PHOTOMETRIC) {
       image.photometric = (await values(at))?.[0] ?? null;
     } else if (tag === GEO_KEY_DIRECTORY) {

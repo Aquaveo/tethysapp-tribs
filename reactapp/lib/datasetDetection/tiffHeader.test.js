@@ -68,13 +68,21 @@ it.each([
 ])("reads the samples, the photometric and the spatial reference of a %s TIFF", async (_, layout) => {
   const image = await readTiffHeader(makeTiff({ entries: SINGLE_BAND_UTM, ...layout }));
 
-  expect(image).toEqual({ samplesPerPixel: 1, photometric: 1, geoKeys: { 3072: 32632 } });
+  expect(image).toEqual({ samplesPerPixel: 1, sampleFormat: 1, photometric: 1, geoKeys: { 3072: 32632 } });
   expect(tiffEpsg(image)).toBe(32632);
+});
+
+it.each([
+  ["floating point", [3], 3],
+  ["signed integer", [2], 2],
+])("reads the sample format of %s pixels", async (_, format, sampleFormat) => {
+  const image = await readTiffHeader(makeTiff({ entries: [...SINGLE_BAND_UTM, [339, SHORT, format]] }));
+  expect(image.sampleFormat).toBe(sampleFormat);
 });
 
 it("tells an RGB image from its samples and photometric", async () => {
   const image = await readTiffHeader(makeTiff({ entries: [[262, SHORT, [2]], [277, SHORT, [4]]] }));
-  expect(image).toEqual({ samplesPerPixel: 4, photometric: 2, geoKeys: {} });
+  expect(image).toEqual({ samplesPerPixel: 4, sampleFormat: 1, photometric: 2, geoKeys: {} });
 });
 
 it.each([
@@ -131,7 +139,7 @@ it.each([
   ["more values than any of its tags has", [[277, SHORT, 0x10000, 64]]],
 ])("skips a tag whose entry claims %s", async (_, entries) => {
   expect(await readTiffHeader(rawTiff(entries.length, entries, 200)))
-    .toEqual({ samplesPerPixel: 1, photometric: null, geoKeys: {} });
+    .toEqual({ samplesPerPixel: 1, sampleFormat: 1, photometric: null, geoKeys: {} });
 });
 
 it("reads the keys a GeoKeyDirectory has when it claims more", async () => {
