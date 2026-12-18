@@ -17,6 +17,15 @@ export function readBlob(blob, start, end) {
 }
 
 /** The first `length` bytes of a file as text (UTF-8, a broken last character replaced). */
-export async function readBlobText(blob, length) {
-  return new TextDecoder().decode(await readBlob(blob, 0, length));
+export function readBlobText(blob, length) {
+  const slice = blob.slice(0, length);
+  if (typeof slice.text === "function") {
+    return slice.text();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(slice);
+  });
 }
