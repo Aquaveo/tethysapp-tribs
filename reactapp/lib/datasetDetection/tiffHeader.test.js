@@ -78,7 +78,9 @@ it("tells an RGB image from its samples and photometric", async () => {
 });
 
 it.each([
-  ["a user-defined projection", geoKeys([3072, 32767], [2048, 4269]), 4269],
+  // a custom projection on NAD83: 4269 is only its datum
+  ["a user-defined projection", geoKeys([3072, 32767], [2048, 4269]), null],
+  ["a projected one, with its datum", geoKeys([3072, 26912], [2048, 4269]), 26912],
   ["a geographic one only", geoKeys([2048, 4326]), 4326],
   ["a user-defined one only", geoKeys([3072, 32767]), null],
   ["an undefined one", geoKeys([3072, 0]), null],
@@ -99,4 +101,51 @@ it.each([
   ["a version that is not TIFF", new Blob([new Uint8Array([0x49, 0x49, 41, 0, 8, 0, 0, 0])])],
 ])("is null for %s", async (_, blob) => {
   expect(await readTiffHeader(blob)).toBeNull();
+});
+
+/** A little-endian classic TIFF whose directory (at 8) claims `count` entries and holds `entries` raw. */
+function rawTiff(count, entries = [], size = 0) {
+  const view = new DataView(new ArrayBuffer(Math.max(size, 10 + entries.length * 12)));
+  view.setUint16(0, 0x4949);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  view.setUint16(8, count, true);
+  entries.forEach(([tag, type, n, value], i) => {
+    view.setUint16(10 + i * 12, tag, true);
+    view.setUint16(12 + i * 12, type, true);
+    view.setUint32(14 + i * 12, n, true);
+    view.setUint32(18 + i * 12, value, true);
+  });
+  return new Blob([view.buffer]);
+}
+
+it.each([
+  ["a directory of more entries than any image has", rawTiff(1001, [], 20000)],
+  ["a directory cut short", rawTiff(5, [[277, SHORT, 1, 3]])],
+])("is null for %s", async (_, blob) => {
+  expect(await readTiffHeader(blob)).toBeNull();
+});
+
+it.each([
+  ["values past the end of the file", [[34735, SHORT, 12, 10000]]],
+  ["more values than any of its tags has", [[277, SHORT, 0x10000, 64]]],
+])("skips a tag whose entry claims %s", async (_, entries) => {
+  expect(await readTiffHeader(rawTiff(entries.length, entries, 200)))
+    .toEqual({ samplesPerPixel: 1, photometric: null, geoKeys: {} });
+});
+
+it("reads the keys a GeoKeyDirectory has when it claims more", async () => {
+  const directory = [1, 1, 0, 5, 3072, 0, 1, 32632];
+  const image = await readTiffHeader(makeTiff({ entries: [[34735, SHORT, directory]] }));
+  expect(image.geoKeys).toEqual({ 3072: 32632 });
+});
+
+it("is null for a BigTIFF whose directory is beyond any file", async () => {
+  const view = new DataView(new ArrayBuffer(16));
+  view.setUint16(0, 0x4949);
+  view.setUint16(2, 43, true);
+  view.setUint16(4, 8, true);
+  // eslint-disable-next-line no-undef
+  view.setBigUint64(8, BigInt(2) ** BigInt(60), true);
+  expect(await readTiffHeader(new Blob([view.buffer]))).toBeNull();
 });
