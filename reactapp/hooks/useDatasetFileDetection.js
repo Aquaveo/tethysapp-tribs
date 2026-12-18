@@ -23,8 +23,14 @@ function reducer(state, action) {
   switch (action.type) {
     case "open":
       return { ...EMPTY, type: action.requested ?? "", typeSource: action.requested ? "requested" : null };
-    case "chooseType":
-      return { ...state, type: action.value, typeSource: action.value ? "user" : null };
+    case "chooseType": {
+      const next = { ...state, type: action.value, typeSource: action.value ? "user" : null };
+      // The project's usual spatial reference is suggested for spatial types only
+      if (state.sridSource === "suggested" && action.value && !isSpatialDatasetType(action.value)) {
+        Object.assign(next, { srid: "", sridSource: null, sridFrom: null });
+      }
+      return next;
+    }
     case "chooseSrid":
       return { ...state, srid: action.value, sridSource: action.value ? "user" : null, sridFrom: null };
     case "detected": {
@@ -83,10 +89,11 @@ export default function useDatasetFileDetection({
   useEffect(() => {
     if (show && !wasShown.current) {
       run.current += 1;
-      dispatch({ type: "open", requested: requestedType });
+      // A type the dialog does not offer (one asked of another dialog) is no request of this one
+      dispatch({ type: "open", requested: allowedTypes.includes(requestedType) ? requestedType : null });
     }
     wasShown.current = show;
-  }, [show, requestedType]);
+  }, [show, requestedType, allowedTypes]);
 
   const onFilesSelected = useCallback(async (files) => {
     const thisRun = ++run.current;

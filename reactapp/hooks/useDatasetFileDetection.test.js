@@ -81,6 +81,38 @@ it("keeps what the user picked", async () => {
   });
 });
 
+it("keeps what the user picked while the files were being read", async () => {
+  let finish;
+  probeFiles.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve({ names: SHAPEFILE, texts: {}, tiff: null });
+  }));
+  const { result } = renderDialog();
+  let pending;
+  act(() => {
+    pending = result.current.onFilesSelected(files(...SHAPEFILE));
+  });
+
+  act(() => {
+    result.current.onTypeChosen("TRIBS_METIS");
+    result.current.onSridChosen("4326");
+  });
+  await act(async () => {
+    finish();
+    await pending;
+  });
+
+  expect(result.current).toMatchObject({ type: "TRIBS_METIS", typeSource: "user", srid: "4326", sridSource: "user" });
+});
+
+it("ignores a requested type the dialog does not offer, and detects one", async () => {
+  const { result } = renderDialog({ requestedType: "RASTER_CONT_ASCII" });
+  expect(result.current).toMatchObject({ type: "", typeSource: null });
+
+  await choose(result, files(...SHAPEFILE));
+
+  expect(result.current).toMatchObject({ type: "FEATURES_SHAPEFILE", typeSource: "detected" });
+});
+
 it("detects again when other files are chosen, clearing what the first files told", async () => {
   const { result } = renderDialog();
   await choose(result, files(...SHAPEFILE));
@@ -133,6 +165,25 @@ describe("the project's usual spatial reference", () => {
     await choose(result, files("soils.sdt"));
 
     expect(result.current).toMatchObject({ type: "TRIBS_TABLE_SOIL", srid: "", sridSource: null });
+  });
+
+  it("is dropped when the user picks a type placed nowhere on the map", async () => {
+    const { result } = renderDialog({ allowedTypes: ALL_TYPES, suggestedSrid: 32612 });
+    await choose(result, files("notes.csv"));
+    expect(result.current).toMatchObject({ srid: "32612", sridSource: "suggested" });
+
+    act(() => result.current.onTypeChosen("TRIBS_TABLE_SOIL"));
+
+    expect(result.current).toMatchObject({ srid: "", sridSource: null });
+  });
+
+  it("is kept when the user picks a spatial type", async () => {
+    const { result } = renderDialog({ allowedTypes: ALL_TYPES, suggestedSrid: 32612 });
+    await choose(result, files("notes.csv"));
+
+    act(() => result.current.onTypeChosen("TRIBS_TIN"));
+
+    expect(result.current).toMatchObject({ srid: "32612", sridSource: "suggested" });
   });
 
   it("is not suggested, nor any read, in a dialog without a spatial reference", async () => {

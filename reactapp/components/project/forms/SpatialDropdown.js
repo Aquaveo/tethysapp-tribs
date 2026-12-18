@@ -14,7 +14,7 @@ function SpatialDropdown({ onSelect, select, isDisabled = false }) {
   const TETHYS_ROOT_URL = process.env.TETHYS_APP_ROOT_URL;
   
   const fetchSpatialRefs = useCallback(async (value) => {
-    const url = TETHYS_ROOT_URL + `rest/spatial-reference/query/?q=${value}`;
+    const url = TETHYS_ROOT_URL + `rest/spatial-reference/query/?q=${encodeURIComponent(value)}`;
     try {
       const response = await fetch(url);
       if (!response.ok) {

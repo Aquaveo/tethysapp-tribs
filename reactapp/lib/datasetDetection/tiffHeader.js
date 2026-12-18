@@ -143,13 +143,13 @@ function crsKeys(directory) {
   return keys;
 }
 
-/** The EPSG code a TIFF's header names (projected first, then geographic), or null. */
+/**
+ * The EPSG code a TIFF's header names, or null. A projected raster is named by its projected key alone: when that
+ * key is user-defined, the geographic key holds only the datum the custom projection is built on, not the raster's
+ * spatial reference.
+ */
 export function tiffEpsg(image) {
-  for (const key of CRS_KEYS) {
-    const value = image?.geoKeys?.[key];
-    if (value !== undefined && !NOT_AN_EPSG_CODE.includes(value)) {
-      return value;
-    }
-  }
-  return null;
+  const keys = image?.geoKeys ?? {};
+  const value = keys[PROJECTED_CRS_KEY] ?? keys[GEOGRAPHIC_CRS_KEY];
+  return value === undefined || NOT_AN_EPSG_CODE.includes(value) ? null : value;
 }
