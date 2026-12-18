@@ -5,12 +5,15 @@ attributes and the like. Each one runs once per deployment target. Whether it ha
 ``tribs_data_migrations`` table of the primary database, one row per migration:
 
 - ``applied``: it ran to the end. It is never run again.
-- ``failed``: it raised. The row holds the reason, and the next run tries it again, so a migration must be safe to
-  run more than once (and to run again after it failed half way).
+- ``incomplete``: it ran to the end, but some of its items (datasets) failed; it raised ``MigrationIncomplete``. The
+  row names them. The run goes on to the next migration and does not fail, and the next run tries this one again.
+- ``failed``: it raised anything else. The row holds the reason, the run stops and fails, and the next run tries it
+  again.
 
-A migration that works through many items (datasets) can record each one it finishes (``MigrationContext.mark_done``,
-in ``tribs_data_migration_items``) and skip those on the next run (``is_done``), so a retry picks up where the failed
-run stopped. Those rows are deleted once the migration is applied.
+A migration must therefore be safe to run more than once, and to run again after it stopped half way. One that works
+through many items can record each one it finishes (``MigrationContext.mark_done``, in
+``tribs_data_migration_items``) and skip those on the next run (``is_done``), so a retry only does what is left. Those
+rows are deleted once the migration is applied.
 
 A new primary database starts with every known migration recorded as applied (see ``stamp_all``), because there is
 no old data to bring up to date.
@@ -19,6 +22,7 @@ import importlib.metadata
 import logging
 import time
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from sqlalchemy import Column, DateTime, String, Text, create_engine, delete, inspect, text
 from sqlalchemy.dialects.postgresql import insert
@@ -29,6 +33,7 @@ from sqlalchemy.orm import Session, declarative_base
 log = logging.getLogger(f'tethys.apps.{__name__}')
 
 APPLIED = 'applied'
+INCOMPLETE = 'incomplete'
 FAILED = 'failed'
 
 # Any fixed number: it only has to differ from the other advisory locks taken on the same database
@@ -97,7 +102,20 @@ class MigrationContext:
 
 
 class MigrationError(Exception):
-    """A migration did not finish. Its message is recorded and shown."""
+    """A migration did not finish. Its message is recorded and shown, and the run stops."""
+
+
+class MigrationIncomplete(MigrationError):
+    """A migration finished, but some of its items failed. Its message, which names them, is recorded and shown; the
+    run goes on, and the next run tries the migration again."""
+
+
+class RunResult(NamedTuple):
+    """What ``run_pending`` did."""
+    ran: list  # ids of the migrations that ran to the end, incomplete ones included
+    incomplete: list  # (id, message) of the migrations that finished with items that failed
+    failed: str | None = None  # id of the migration that failed and stopped the run
+    reason: str | None = None  # why it failed
 
 
 class MigrationLockedError(Exception):
@@ -195,6 +213,12 @@ def statuses(session):
     return dict(session.query(DataMigrationRecord.id, DataMigrationRecord.status))
 
 
+def records(session):
+    """``{migration id: (status, message)}`` of every recorded migration."""
+    query = session.query(DataMigrationRecord.id, DataMigrationRecord.status, DataMigrationRecord.message)
+    return {migration_id: (status, message) for migration_id, status, message in query}
+
+
 def pending(session, migrations):
     """The migrations not recorded as applied, in the order they run."""
     done = {migration_id for migration_id, status in statuses(session).items() if status == APPLIED}
@@ -211,7 +235,8 @@ def _record(session, migration_id, status, message):
 
 
 def run_pending(session, migrations, make_spatial_manager, dry_run=False):
-    """Run the pending migrations in order, recording each, and stop at the first that fails.
+    """Run the pending migrations in order, recording each, and stop at the first that fails (an incomplete one does
+    not stop the run).
 
     Args:
         session (Session): Session on an initialized primary database whose record table exists.
@@ -220,14 +245,23 @@ def run_pending(session, migrations, make_spatial_manager, dry_run=False):
         dry_run (bool): Have each migration report what it would do; record nothing.
 
     Returns:
-        tuple: (ids of the migrations that ran, the id of the one that failed or None, why it failed or None).
+        RunResult: What ran, what was incomplete, and what failed.
     """
-    ran = []
+    ran, incomplete = [], []
     for migration in pending(session, migrations):
         print(f'{migration.ID}: {migration.DESCRIPTION}')
         context = MigrationContext(session, make_spatial_manager, dry_run=dry_run, migration_id=migration.ID)
         try:
             summary = migration.run(context)
+        except MigrationIncomplete as e:
+            session.rollback()  # whatever the last item left; the items done are committed
+            log.warning(f'Data migration {migration.ID} is incomplete: {e}')
+            if not dry_run:
+                _record(session, migration.ID, INCOMPLETE, str(e))  # its finished items are kept for the retry
+                session.commit()
+            ran.append(migration.ID)
+            incomplete.append((migration.ID, str(e)))
+            continue
         except Exception as e:
             session.rollback()  # the failure may have left the transaction unusable
             log.exception(f'Data migration {migration.ID} failed')
@@ -235,13 +269,13 @@ def run_pending(session, migrations, make_spatial_manager, dry_run=False):
             if not dry_run:
                 _record(session, migration.ID, FAILED, reason)
                 session.commit()
-            return ran, migration.ID, reason
+            return RunResult(ran, incomplete, migration.ID, reason)
         if not dry_run:
             _record(session, migration.ID, APPLIED, summary)
             session.execute(delete(DataMigrationItem).where(DataMigrationItem.migration_id == migration.ID))
             session.commit()
         ran.append(migration.ID)
-    return ran, None, None
+    return RunResult(ran, incomplete)
 
 
 def acquire_lock(connection):

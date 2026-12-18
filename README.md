@@ -293,8 +293,13 @@ docker compose exec web bash -c 'micromamba run -n $CONDA_ENV_NAME tribs migrate
 
 - `--gs-public-url` is the GeoServer url the browser reaches, as given to `tethys services create spatial -p`.
   Migrations that make visualizations point WMS layers and legends at it.
-- Migrations run in order. One that fails is recorded with its reason (shown by `--list`) and stops the run with exit
-  status 1; the next run tries it again, so every migration is safe to run more than once.
+- Migrations run in order. When some of a migration's datasets fail (a visualization that cannot be regenerated, a
+  dataset that cannot be deleted), the migration is recorded as `incomplete`, naming them (shown by `--list`). The
+  command warns and goes on, and exits with status 0, so a deploy does not fail. The next run tries just those
+  datasets again.
+- A migration that fails as a whole (the database cannot be reached, a bug) is recorded with its reason
+  and stops the run with exit status 1, which fails a deploy. The next run tries it again, so every migration is safe
+  to run more than once.
 - A new primary database starts with every migration recorded as applied: it has no old data to migrate.
 - To add one, see `tethysapp/tribs/data_migrations/__init__.py`, and list it in the release notes.
 

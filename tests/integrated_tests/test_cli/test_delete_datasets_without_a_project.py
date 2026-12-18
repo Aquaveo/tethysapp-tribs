@@ -8,7 +8,7 @@ from tethysext.atcore.models.file_database import FileCollection
 from tribs_adapter.resources import Dataset
 
 from tethysapp.tribs.data_migrations import m2026_12_001_delete_datasets_without_a_project as migration
-from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationError
+from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationIncomplete
 
 from tests.integrated_tests.test_cli.command_session import CommandSession
 
@@ -95,7 +95,7 @@ def test_goes_on_after_a_failure_and_names_the_datasets_it_could_not_delete(db_s
 
     mocker.patch.object(migration, 'delete_dataset', side_effect=delete)
 
-    with pytest.raises(MigrationError) as exc:
+    with pytest.raises(MigrationIncomplete) as exc:
         migration.run(make_context())
 
     assert 'could not be deleted: ' + first_id in str(exc.value)

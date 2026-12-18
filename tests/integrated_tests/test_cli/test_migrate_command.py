@@ -12,7 +12,9 @@ from sqlalchemy.exc import OperationalError
 from tethysapp.tribs.cli import migrate_command as cmd
 from tethysapp.tribs.data_migrations import MIGRATIONS
 from tethysapp.tribs.data_migrations import runner
-from tethysapp.tribs.data_migrations.runner import DataMigrationItem, DataMigrationRecord, MigrationError
+from tethysapp.tribs.data_migrations.runner import (
+    DataMigrationItem, DataMigrationRecord, MigrationError, MigrationIncomplete
+)
 
 from tests.integrated_tests.test_cli.command_session import CommandSession
 
@@ -137,8 +139,8 @@ def test_list_shows_each_migration_and_runs_nothing(command, capsys):
 
     assert calls == []
     out = capsys.readouterr().out
-    assert f'applied  {applied.ID}' in out
-    assert f'pending  {waiting.ID}' in out
+    assert f'applied    {applied.ID}' in out
+    assert f'pending    {waiting.ID}' in out
 
 
 def test_the_spatial_manager_gets_the_public_geoserver_url(command):
@@ -290,3 +292,47 @@ def test_stamping_keeps_what_a_migrate_run_recorded(command, db_connection, db_s
 
     assert record(db_session, failing).status == 'failed'
     assert record(db_session, new).status == 'applied'
+
+
+def test_an_incomplete_migration_does_not_fail_the_run_and_is_retried_for_what_is_left(command, db_session, capsys):
+    """Some datasets failing makes the migration incomplete: recorded with its message, a warning, exit status 0, the
+    migrations after it still run, and the next run tries it again, skipping the items it finished."""
+    attempts = []
+    migration_id = f'test_partial_{uuid.uuid4().hex[:8]}'
+
+    def run(context):
+        todo = [item for item in ('a', 'b', 'c') if not context.is_done(item)]
+        attempts.append(todo)
+        failed = [item for item in todo if item == 'b' and len(attempts) == 1]
+        for item in todo:
+            if item not in failed:
+                context.mark_done(item)
+        if failed:
+            raise MigrationIncomplete('Regenerated 2 of 3 dataset(s); these failed: b')
+        return 'all done'
+
+    partial = SimpleNamespace(ID=migration_id, DESCRIPTION='Some items fail.', run=run)
+    calls = []
+    last = fake_migration(calls, 'last')
+
+    assert migrate([partial, last]) == 0
+
+    assert (record(db_session, partial).status, record(db_session, partial).message) == (
+        'incomplete', 'Regenerated 2 of 3 dataset(s); these failed: b'
+    )
+    assert record(db_session, last).status == 'applied'
+    out = capsys.readouterr().out
+    assert f'Data migration {migration_id} is incomplete: Regenerated 2 of 3 dataset(s); these failed: b.' in out
+    assert 'Ran 2 data migration(s); 1 of them incomplete' in out
+
+    assert migrate([partial, last], list=True) == 0
+    out = capsys.readouterr().out
+    assert f'incomplete {migration_id}' in out
+    assert 'these failed: b' in out
+
+    assert migrate([partial, last]) == 0
+
+    assert attempts == [['a', 'b', 'c'], ['b']]
+    assert calls == [(last.ID, False)]
+    assert record(db_session, partial).status == 'applied'
+    assert db_session.query(DataMigrationItem).filter_by(migration_id=migration_id).count() == 0

@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from tribs_adapter.resources import Dataset
 
 from tethysapp.tribs.cli.delete_datasets_command import delete_dataset
-from tethysapp.tribs.data_migrations.runner import MigrationError
+from tethysapp.tribs.data_migrations.runner import MigrationIncomplete
 
 ID = '2026_12_001_delete_datasets_without_a_project'
 DESCRIPTION = 'Delete the datasets that belong to no project (left behind by deleted projects).'
@@ -51,7 +51,7 @@ def run(context):
             context.report(f'deleted {dataset_id}  {name}')
 
     if failures:
-        raise MigrationError(
+        raise MigrationIncomplete(
             f'Deleted {len(deleted)} of {len(datasets)} dataset(s) without a project; these could not be deleted: ' +
             ', '.join(failures)
         )
