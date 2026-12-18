@@ -76,7 +76,7 @@ describe("ESRI ASCII grids", () => {
   });
 
   it("does not take a value cut at the end of a grid's sample for a decimal", async () => {
-    // 64 KB of integers, the last cut to "2." by the sample's end
+    // 64 KB of integers, then 12.5, cut to "12." by the sample's end
     const values = "1 ".repeat(32767);
     const probe = await probeFiles([file("lc.asc", `${grid("")}${values.slice(0, 65536 - grid("").length - 2)}2.5 3`)]);
 
