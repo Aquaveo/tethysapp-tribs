@@ -1267,6 +1267,16 @@ def test_read_point_series_unreadable_file(tmp_path, mocker):
         "This layer's file could not be read: Line 12 of basin_Outlet.qout holds a value that is not a number."
 
 
+def test_read_point_series_reads_a_node_next_to_a_file_it_cannot_read(tmp_path):
+    """One bad file must not cost the other nodes their plot: it is left out of the map layer too."""
+    (tmp_path / 'basin7.pixel').write_text('NodeID Time_hr Nwt_mm\n7 1.0 375.2\n7 2.0 376.2\n')
+    (tmp_path / 'basin8.pixel').write_text('not a header\n')
+
+    times, values = _read_point_series(str(tmp_path), Dataset.DatasetTypes.TRIBS_OUT_PIXEL, 'ds', '7', 'Nwt_mm')
+
+    assert list(times) == [1.0, 2.0] and list(values) == [375.2, 376.2]
+
+
 def test_read_basin_series_unreadable_file(tmp_path, mocker):
     (tmp_path / 'basin0600_00.mrf').write_text('')
     mocker.patch(

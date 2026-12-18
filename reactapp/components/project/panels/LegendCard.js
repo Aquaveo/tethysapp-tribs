@@ -29,6 +29,34 @@ const VariableCaret = () => (
   <span aria-hidden style={{ display: "inline-flex", padding: "0 0.4rem" }}><BsChevronDown size="0.8em" /></span>
 );
 
+// How many of the reasons a layer left files out are listed; the note's tooltip has them all
+const SKIPPED_FILES_LISTED = 3;
+
+/** The files a node or outlet layer left out because they could not be read (viz.warnings: one reason per file,
+ * naming it), so a point missing from the map is not taken for a point without output. */
+const SkippedFiles = ({ reasons }) => {
+  const count = reasons.length;
+  const more = count - SKIPPED_FILES_LISTED;
+  return (
+    <div
+      data-testid="legend-skipped-files"
+      title={reasons.join("\n")}
+      className="text-warning-emphasis"
+      style={{ fontSize: "0.85em", marginTop: "0.25rem" }}
+    >
+      {count === 1 ? "1 file could not be read" : `${count} files could not be read`}; their points are not shown:
+      <ul className="mb-0" style={{ paddingLeft: "1.25rem" }}>
+        {reasons.slice(0, SKIPPED_FILES_LISTED).map((reason, i) => <li key={`${i}-${reason}`}>{reason}</li>)}
+      </ul>
+      {more > 0 && <div>and {more} more.</div>}
+    </div>
+  );
+};
+
+SkippedFiles.propTypes = {
+  reasons: PropTypes.arrayOf(PropTypes.string).isRequired,
+};
+
 // The variable select, small: the text of the card's other small print, in a control without spare room. Its menu
 // is portaled to the body (the side panel would clip it), over the panels.
 const COMPACT_SELECT = {
@@ -388,6 +416,7 @@ const LegendCard = ({
                 {unitsText ? ` ${unitsText}` : ""}
               </div>
             )}
+            {dataset.viz?.warnings?.length > 0 && <SkippedFiles reasons={dataset.viz.warnings} />}
             {hasScale && (
               <div className="mt-2">
                 <Button
