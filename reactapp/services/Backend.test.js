@@ -473,3 +473,39 @@ describe("planUpload", () => {
     expect(plan.files.map((f) => f.numChunks)).toEqual([1, UPLOAD_MAX_CHUNKS]);
   });
 });
+
+describe("resolve_srs", () => {
+  beforeEach(() => {
+    apiClient.post.mockReset();
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("asks the project's upload endpoint for the EPSG code of a WKT string", async () => {
+    const { backend } = await mockBackend();
+    apiClient.post.mockResolvedValue({ data: { srid: 26912, name: "NAD83 / UTM zone 12N" } });
+
+    expect(await backend.resolve_srs("PROJCS[...]")).toBe(26912);
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/apps/foo/project/12345678-90a1-4b2c-def3-4567ab8cd90e/upload/resolve-srs/", { wkt: "PROJCS[...]" }
+    );
+  });
+
+  it("answers null when the WKT names no EPSG code", async () => {
+    const { backend } = await mockBackend();
+    apiClient.post.mockResolvedValue({ data: { srid: null, name: null } });
+
+    expect(await backend.resolve_srs("custom")).toBeNull();
+  });
+
+  it("answers null, and logs why, when the request fails", async () => {
+    const { backend } = await mockBackend();
+    apiClient.post.mockRejectedValue(new Error("Network Error"));
+
+    expect(await backend.resolve_srs("PROJCS[...]")).toBeNull();
+    expect(console.warn).toHaveBeenCalled();
+  });
+});
