@@ -40,6 +40,11 @@ it.each([
   ["a float GeoTIFF", probe(["snow.tif"], {}, FLOAT), "RASTER_CONT_GEOTIFF"],
   ["an integer GeoTIFF", probe(["landcover.tif"], {}, INTEGER), "RASTER_DISC_GEOTIFF"],
   ["an integer GeoTIFF with its .aux.xml", probe(["lc.tif", "lc.tif.aux.xml"], {}, INTEGER), "RASTER_DISC_GEOTIFF"],
+  [
+    "an integer GeoTIFF with its world file, overviews and mask",
+    probe(["lc.tif", "lc.tfw", "lc.tif.ovr", "lc.tif.msk"], {}, INTEGER),
+    "RASTER_DISC_GEOTIFF",
+  ],
   ["a float GeoTIFF series", probe(["a.tif", "b.tif"], {}, FLOAT), "RASTER_CONT_GEOTIFF_TIMESERIES"],
   ["an integer GeoTIFF series", probe(["a.tif", "b.TIFF"], {}, INTEGER), "RASTER_DISC_GEOTIFF_TIMESERIES"],
   ["a float ASCII grid", probe(["salas.iwt"], {}, null, grids(["salas.iwt"], true)), "RASTER_CONT_ASCII"],
