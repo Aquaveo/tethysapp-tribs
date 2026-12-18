@@ -21,8 +21,13 @@ const SUGGESTED = "Suggested: most used in this project. Not read from the file.
 beforeEach(() => {
   backend.resolve_srs.mockImplementation(async (wkt) => (wkt === PRJ ? 26912 : null));
   global.fetch = jest.fn(async (url) => {
-    const id = new URL(url, "http://localhost").searchParams.get("id");
-    return { ok: true, json: async () => ({ results: id ? [{ id, text: `${id} name` }] : [] }) };
+    const params = new URL(url, "http://localhost").searchParams;
+    const id = params.get("id");
+    let results = id ? [{ id, text: `${id} name` }] : [];
+    if (params.get("q")) {
+      results = [{ id: "4326", text: "4326 WGS 84" }];
+    }
+    return { ok: true, json: async () => ({ results }) };
   });
 });
 
@@ -98,4 +103,49 @@ it("keeps the type the user picked before choosing files", async () => {
 
   await screen.findByText(DETECTED_PRJ);
   expect(screen.getByLabelText("Select GIS Type")).toHaveValue("TRIBS_METIS");
+});
+
+describe("a detected spatial reference", () => {
+  const detect = async (onSubmit) => {
+    renderModal(AddGISModal, { onSubmit });
+    await chooseFiles(SHAPEFILE());
+    await screen.findByText("26912 name (26912)");
+    return screen.getAllByRole("combobox").find((element) => element.tagName === "INPUT");
+  };
+  const submitted = async (onSubmit) => {
+    await userEvent.setup().click(screen.getByRole("button", { name: /Add/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    return onSubmit.mock.calls[0][0];
+  };
+
+  it("is said in dark goldenrod", async () => {
+    await detect(jest.fn());
+
+    expect(screen.getByTestId("srs-source")).toHaveStyle({ color: "#946200" });
+  });
+
+  it("can be replaced by another", async () => {
+    const user = userEvent.setup();
+    const onSubmit = jest.fn();
+    const input = await detect(onSubmit);
+
+    await user.type(input, "WGS");
+    await user.click(await screen.findByText("4326 WGS 84 (4326)", {}, { timeout: 3000 }));
+
+    expect(screen.queryByTestId("srs-source")).toBeNull();
+    expect((await submitted(onSubmit)).srid).toBe("4326");
+  });
+
+  it("can be cleared with Backspace", async () => {
+    const user = userEvent.setup();
+    const onSubmit = jest.fn();
+    const input = await detect(onSubmit);
+
+    await user.click(input);
+    await user.keyboard("{Backspace}");
+
+    expect(screen.queryByText("26912 name (26912)")).toBeNull();
+    expect(screen.queryByTestId("srs-source")).toBeNull();
+    expect((await submitted(onSubmit)).srid).toBe("");
+  });
 });
