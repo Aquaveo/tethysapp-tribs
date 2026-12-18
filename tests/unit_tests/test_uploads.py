@@ -106,32 +106,34 @@ def test_complete_upload_missing_piece_changes_nothing(tmp_path):
 
 
 @pytest.mark.parametrize(
-    'files', [
-        None,
-        [],
-        ['a.txt'],
-        [{
+    'files, message',
+    [
+        (None, 'files must be a non-empty list'),
+        ([], 'files must be a non-empty list'),
+        (['a.txt'], 'Invalid files entry: a.txt'),
+        ([{
             'name': '../a.txt',
             'numChunks': 1
-        }],
-        [{
+        }], 'Unsafe file name: "../a.txt"'),
+        ([{
             'name': 'a.txt',
             'numChunks': 0
-        }],
-        [{
+        }], 'Invalid numChunks: 0'),
+        ([{
             'name': 'a.txt'
-        }],
-        [{
+        }], 'Invalid numChunks: None'),
+        ([{
             'name': 'a.txt',
             'numChunks': 1
         }, {
             'name': 'a.txt',
             'numChunks': 1
-        }],
-    ]
+        }], 'More than one file is named "a.txt"'),
+    ],
+    ids=['none', 'empty', 'not-a-dict', 'unsafe-name', 'zero-pieces', 'no-piece-count', 'duplicate-name'],
 )
-def test_complete_upload_rejects_malformed_file_lists(tmp_path, files):
-    with pytest.raises(ValueError):
+def test_complete_upload_rejects_malformed_file_lists(tmp_path, files, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
         uploads.complete_upload(tmp_path, files)
 
 
@@ -145,15 +147,29 @@ def test_complete_upload_unpacks_and_flattens_zip(tmp_path):
     assert not (tmp_path / 'model.zip').exists()
 
 
-def test_complete_upload_rejects_zip_path_traversal(tmp_path):
+@pytest.mark.parametrize(
+    'entries',
+    [
+        {
+            '../../evil.txt': 'pwned'
+        },
+        {
+            'safe.txt': 'ok',
+            '../../evil.txt': 'pwned'
+        },
+    ],
+    ids=['traversal-only', 'safe-member-first'],
+)
+def test_complete_upload_rejects_zip_path_traversal(tmp_path, entries):
     upload_dir = tmp_path / 'upload'
-    _write(upload_dir, 'evil.zip', 1, 1, _zip_bytes({'../../evil.txt': 'pwned'}))
+    _write(upload_dir, 'evil.zip', 1, 1, _zip_bytes(entries))
 
     with pytest.raises(ValueError) as exc:
         uploads.complete_upload(upload_dir, [{'name': 'evil.zip', 'numChunks': 1}])
 
     assert str(exc.value) == 'Zip file "evil.zip" can\'t be used: "../../evil.txt" would be unpacked outside its folder'
 
+    # Nothing is unpacked, not even a safe member listed before the bad one
     assert not (tmp_path / 'evil.txt').exists()
     assert _files_in(tmp_path) == ['upload/evil.zip']
 
@@ -352,19 +368,23 @@ def test_write_chunk_rejects_long_file_name(tmp_path):
 
 
 @pytest.mark.parametrize(
-    'files', [
-        [{
+    'files, message',
+    [
+        ([{
             'name': 'a.txt',
             'numChunks': uploads.MAX_CHUNKS + 1
-        }],
-        [{
-            'name': f'{i}.txt',
-            'numChunks': 1
-        } for i in range(uploads.MAX_FILES + 1)],
-    ]
+        }], f'Invalid numChunks: {uploads.MAX_CHUNKS + 1}'),
+        (
+            [{
+                'name': f'{i}.txt',
+                'numChunks': 1
+            } for i in range(uploads.MAX_FILES + 1)], f'An upload may have at most {uploads.MAX_FILES} files'
+        ),
+    ],
+    ids=['too-many-pieces', 'too-many-files'],
 )
-def test_complete_upload_rejects_over_limit_requests(tmp_path, files):
-    with pytest.raises(ValueError):
+def test_complete_upload_rejects_over_limit_requests(tmp_path, files, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
         uploads.complete_upload(tmp_path, files)
 
 
