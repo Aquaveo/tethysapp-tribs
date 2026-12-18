@@ -486,7 +486,8 @@ describe("resolve_srs", () => {
 
   it("asks the project's upload endpoint for the EPSG code of a WKT string", async () => {
     const { backend } = await mockBackend();
-    apiClient.post.mockResolvedValue({ data: { srid: 26912, name: "NAD83 / UTM zone 12N" } });
+    // apiClient's response interceptor answers the body
+    apiClient.post.mockResolvedValue({ srid: 26912, name: "NAD83 / UTM zone 12N" });
 
     expect(await backend.resolve_srs("PROJCS[...]")).toBe(26912);
     expect(apiClient.post).toHaveBeenCalledWith(
@@ -496,7 +497,7 @@ describe("resolve_srs", () => {
 
   it("answers null when the WKT names no EPSG code", async () => {
     const { backend } = await mockBackend();
-    apiClient.post.mockResolvedValue({ data: { srid: null, name: null } });
+    apiClient.post.mockResolvedValue({ srid: null, name: null });
 
     expect(await backend.resolve_srs("custom")).toBeNull();
   });
