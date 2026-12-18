@@ -1444,12 +1444,13 @@ async def test_dataset_receive_create_generates_one_visualization_at_a_time(
     action_id = str(uuid.uuid4())
     dataset_files = (test_files / 'backend' / 'datasets' / 'ascii_raster' / 'p0531200418.txt', )
     await mock_get_uploads_dir(project.id, action_id, dataset_files)
-    lock_held = []
+    locks_held = []
+    queue, lock = dataset_backend_handler._VISUALIZATION_QUEUE, dataset_backend_handler._VISUALIZATION_LOCK
     mocker.patch.object(
         Dataset,
         'generate_visualization',
         autospec=True,
-        side_effect=lambda *args, **kwargs: lock_held.append(dataset_backend_handler._VISUALIZATION_LOCK.locked())
+        side_effect=lambda *args, **kwargs: locks_held.append((queue.locked(), lock.locked()))
     )
 
     async with make_communicator(project.id) as communicator:
@@ -1459,5 +1460,6 @@ async def test_dataset_receive_create_generates_one_visualization_at_a_time(
         )
 
     assert responses[-1]["action"]["type"] == BackendActions.DATASET_DATA
-    assert lock_held == [True]
-    assert not dataset_backend_handler._VISUALIZATION_LOCK.locked()
+    assert locks_held == [(True, True)]
+    assert not queue.locked()
+    assert not lock.locked()

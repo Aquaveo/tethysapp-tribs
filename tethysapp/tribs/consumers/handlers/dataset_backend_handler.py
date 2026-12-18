@@ -21,7 +21,10 @@ from .resource_backend_handler import ResourceBackendHandler as RBH
 log = logging.getLogger(__name__)
 
 # Visualizations draw their legends with matplotlib's pyplot, which acts on one "current figure" for the whole process
-# and is not thread-safe. Generate one at a time.
+# and is not thread-safe. Generate one at a time. Waiters queue on _VISUALIZATION_QUEUE, on the event loop, so they
+# don't each hold a worker thread while they wait. _VISUALIZATION_LOCK also covers a worker still running after its
+# handler was cancelled (e.g. the tab closed), which releases _VISUALIZATION_QUEUE.
+_VISUALIZATION_QUEUE = asyncio.Lock()
 _VISUALIZATION_LOCK = threading.Lock()
 
 
@@ -463,7 +466,9 @@ class DatasetBackendHandler(RBH):
                 with _VISUALIZATION_LOCK:
                     worker_session.get(Dataset, dataset_id).generate_visualization(worker_session, spatial_manager)
 
-            await self.run_in_worker(_generate, dataset.id)
+            # Wait for turn on the event loop, so a queued visualization doesn't hold a worker thread
+            async with _VISUALIZATION_QUEUE:
+                await self.run_in_worker(_generate, dataset.id)
             # Load what the worker saved (the viz attributes) before this session writes the dataset again
             await session.refresh(dataset)
             await self.set_status(session, dataset, dataset.STATUS_COMPLETE)
