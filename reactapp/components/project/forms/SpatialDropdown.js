@@ -5,7 +5,7 @@ import AsyncSelect from 'react-select';
 
 import { fetchSpatialReference, spatialReferenceOption } from "lib/spatialReference";
 
-function SpatialDropdown({ onSelect, select, isDisabled = false }) {
+function SpatialDropdown({ onSelect, select, isDisabled = false, isClearable = false }) {
   const [isLoading, setIsLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [referenceOptions, setReferenceOptions] = useState([])
@@ -66,6 +66,8 @@ function SpatialDropdown({ onSelect, select, isDisabled = false }) {
       onChange={onSelect}
       isLoading={isLoading}
       isDisabled={isDisabled}
+      // A clearable dropdown calls onSelect with null when cleared
+      isClearable={isClearable}
       noOptionsMessage={
         ({inputValue}) => !inputValue
           ? "Please enter 2 or more characters"
@@ -79,6 +81,7 @@ SpatialDropdown.propTypes = {
   onSelect: PropTypes.func,
   select: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   isDisabled: PropTypes.bool,
+  isClearable: PropTypes.bool,
 };
 
 export default SpatialDropdown;
