@@ -357,8 +357,17 @@ const Project = ({ project, setProject }) => {
   const [updateToast, setUpdateToast] = useState(false);
 
   const changeFileProgress = (fileProgressData) => {
-    const currProgress = (fileProgressData.currChunk / fileProgressData.numChunks);
+    // Uploads report a fraction of all bytes sent as "progress"; otherwise use the piece count.
+    const currProgress = typeof fileProgressData.progress === "number"
+      ? fileProgressData.progress
+      : (fileProgressData.currChunk / fileProgressData.numChunks);
     const actionId = fileProgressData.forActionId;
+    if (fileProgressData.failed) {
+      // Backend has shown the error; take the upload's progress toast down for good.
+      toast.dismiss(actionId);
+      removeFileProgress(actionId);
+      return;
+    }
     const newFileProgressData = {...fileProgressData, progress: currProgress}
     if (fileProgress[actionId]) {
       if (currProgress > fileProgress[actionId].progress){ 
@@ -404,11 +413,6 @@ const Project = ({ project, setProject }) => {
   backend.on(backend.actions.SCENARIO_DELETE, (data) => {
     // TODO Add tests for this.
     deleteScenario(data);
-  });
-
-  backend.on(backend.actions.SCENARIO_LINK_DATASET, (data) => {
-    // TODO Add tests for this.
-    updateScenario(data);
   });
 
   backend.on(backend.actions.MESSAGE_ERROR, (error) => {
@@ -593,11 +597,6 @@ const Project = ({ project, setProject }) => {
     } else {
       console.debug("Something isn't right with DATASET_DELETE")
     }
-  });
-
-  backend.on(backend.actions.SCENARIO_LINK_DATASET, (data) => {
-    // TODO Add tests for this.
-    updateScenario(data);
   });
 
   /************************ ScenarioData ************************/
