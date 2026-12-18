@@ -450,8 +450,9 @@ export default class Backend {
    */
   async resolve_srs(wkt) {
     try {
-      const { data } = await apiClient.post(`${this.uploadUrl}resolve-srs/`, { wkt });
-      return data?.srid ?? null;
+      // apiClient answers the response body, not the response
+      const body = await apiClient.post(`${this.uploadUrl}resolve-srs/`, { wkt });
+      return body?.srid ?? null;
     } catch (error) {
       console.warn("Could not read the spatial reference of a .prj file:", error);
       return null;
