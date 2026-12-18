@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import Column, DateTime, String, Text, create_engine, delete, inspect, text
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, declarative_base
 
@@ -154,30 +154,40 @@ def stamp_all(bind, migrations):
     Waits for a ``tribs migrate`` run that started first (it holds the migration lock) and keeps what it recorded.
 
     Args:
-        bind (Engine or Connection): The primary database.
-        migrations (list): Migration modules.
+        bind (Engine or Connection): The primary database. Given an Engine, a connection of its own is opened and
+            closed here.
     """
-    session = Session(bind=bind)
+    own_connection = isinstance(bind, Engine)
+    # One connection for the lock, the work and the unlock: a session-level lock is held by its connection
+    connection = bind.connect() if own_connection else bind
     try:
-        # Taken and released here, not held to the end of the transaction: the caller's transaction may outlast this
-        session.execute(text('SELECT pg_advisory_lock(:key)'), {'key': LOCK_KEY})
-        ensure_record_table(session.connection())
-        now, version = datetime.now(timezone.utc), app_version()
-        for migration in migrations:
-            session.execute(
-                insert(DataMigrationRecord).values(
-                    id=migration.ID,
-                    status=APPLIED,
-                    ran_at=now,
-                    app_version=version,
-                    message='new database: nothing to migrate'
-                ).on_conflict_do_nothing(index_elements=['id'])
-            )
-        session.commit()
+        connection.execute(text('SELECT pg_advisory_lock(:key)'), {'key': LOCK_KEY})
+        try:
+            session = Session(bind=connection)
+            try:
+                ensure_record_table(session.connection())
+                now, version = datetime.now(timezone.utc), app_version()
+                for migration in migrations:
+                    session.execute(
+                        insert(DataMigrationRecord).values(
+                            id=migration.ID,
+                            status=APPLIED,
+                            ran_at=now,
+                            app_version=version,
+                            message='new database: nothing to migrate'
+                        ).on_conflict_do_nothing(index_elements=['id'])
+                    )
+                session.commit()
+            finally:
+                session.close()
+        finally:
+            try:
+                connection.execute(text('SELECT pg_advisory_unlock(:key)'), {'key': LOCK_KEY})
+            except Exception:  # after a failure above; closing the connection releases the lock
+                log.warning('Could not release the data migration lock.', exc_info=True)
     finally:
-        session.rollback()  # a failure above leaves the transaction unusable for the unlock
-        session.execute(text('SELECT pg_advisory_unlock(:key)'), {'key': LOCK_KEY})
-        session.close()
+        if own_connection:
+            connection.close()
 
 
 def statuses(session):
