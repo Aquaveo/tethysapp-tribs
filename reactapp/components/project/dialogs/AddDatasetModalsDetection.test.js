@@ -49,8 +49,11 @@ describe.each([
   ["AddMeshModal", AddMeshModal, "Select Mesh Type", MESH, "TRIBS_TIN", SUGGESTED],
   [
     "AddRasterModal", AddRasterModal, "Select Raster Type",
-    () => [file("salas.asc"), file("salas.asc.aux.xml", "<PAMDataset><SRS>EPSG:32632</SRS></PAMDataset>")],
-    "", "Detected from file (salas.asc.aux.xml)",
+    () => [
+      file("salas.asc", "ncols 2\nnrows 1\nxllcorner 0\nyllcorner 0\ncellsize 30\nNODATA_value -9999\n1520.5 -9999\n"),
+      file("salas.asc.aux.xml", "<PAMDataset><SRS>EPSG:32632</SRS></PAMDataset>"),
+    ],
+    "RASTER_CONT_ASCII", "Detected from file (salas.asc.aux.xml)",
   ],
 ])("%s", (_name, Modal, typeLabel, files, type, hint) => {
   it("fills in what the chosen files tell", async () => {
