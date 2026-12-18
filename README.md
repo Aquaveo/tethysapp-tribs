@@ -273,8 +273,10 @@ The webpack dev server is configured to proxy the Tethys development server (see
 
 Some releases change how stored data is written or generated (visualization files, dataset attributes, database
 contents). A data migration brings existing data up to date with such a release. Each one runs once per deployment
-and is recorded in the `tribs_data_migrations` table of the primary database. The Helm chart in tethysapp-fhmb runs
-the pending ones after every install or upgrade (its migrate Job); elsewhere, run them after deploying the code:
+and is recorded in the `tribs_data_migrations` table of the primary database. The Helm charts run the pending ones
+after every install or upgrade, in a migrate Job: `helm/tribs` here and the tethysapp-fhmb chart share it from the
+`helm/tribs-common` library chart (see its README; give `helm upgrade` a `--timeout` of an hour). Elsewhere, run
+them after deploying the code:
 
 ```bash
 tribs migrate "postgresql://tethys_super:***@localhost:5435/tribs_primary_db" \
