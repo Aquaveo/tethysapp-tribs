@@ -440,6 +440,24 @@ export default class Backend {
     this.handle_upload_complete({ forActionId });
   }
 
+  /**
+   * The EPSG code of a spatial reference spelled out as WKT (the text of a .prj file), from the project's
+   * upload/resolve-srs endpoint, or null when it names none. Detection only: a failed request is logged and answers
+   * null, since the user can still pick the spatial reference.
+   *
+   * @param {string} wkt
+   * @returns {Promise<number|null>}
+   */
+  async resolve_srs(wkt) {
+    try {
+      const { data } = await apiClient.post(`${this.uploadUrl}resolve-srs/`, { wkt });
+      return data?.srid ?? null;
+    } catch (error) {
+      console.warn("Could not read the spatial reference of a .prj file:", error);
+      return null;
+    }
+  }
+
   handle_upload_complete(data) {
     const actionId = data.forActionId;
     const actionMessage = this.pendingActions[actionId];
