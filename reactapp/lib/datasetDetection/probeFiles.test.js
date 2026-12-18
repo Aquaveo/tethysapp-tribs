@@ -1,4 +1,4 @@
-import { probeFiles } from "./probeFiles";
+import { gridHasDecimals, probeFiles } from "./probeFiles";
 import { readTiffHeader } from "./tiffHeader";
 import { listZip } from "./zipListing";
 
@@ -6,6 +6,8 @@ jest.mock("./tiffHeader", () => ({ ...jest.requireActual("./tiffHeader"), readTi
 jest.mock("./zipListing", () => ({ ...jest.requireActual("./zipListing"), listZip: jest.fn() }));
 
 const file = (name, text = "") => new File([text], name);
+const NO_GRIDS = { names: [], float: null };
+const grid = (values) => `ncols 3\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 30\nNODATA_value -9999\n${values}\n`;
 const IMAGE = { samplesPerPixel: 1, photometric: 1, geoKeys: { 3072: 26912 } };
 
 it("names every file and reads the first bytes of those that tell something", async () => {
@@ -32,7 +34,9 @@ it("names the files of a zip and keeps the text it read", async () => {
 
   const probe = await probeFiles([file("payson.zip")]);
 
-  expect(probe).toEqual({ names: ["payson.shp", "payson.prj", "payson.dbf"], texts: { "payson.prj": "PROJCS[]" }, tiff: null });
+  expect(probe).toEqual({
+    names: ["payson.shp", "payson.prj", "payson.dbf"], texts: { "payson.prj": "PROJCS[]" }, tiff: null, grids: NO_GRIDS,
+  });
   const { readText } = listZip.mock.calls[0][1];
   expect([readText("a/x.prj"), readText("a/x.shp")]).toEqual([true, false]);
 });
@@ -41,5 +45,38 @@ it("keeps only the name of a file it cannot read", async () => {
   listZip.mockResolvedValue(null);
   readTiffHeader.mockResolvedValue(null);
 
-  expect(await probeFiles([file("broken.zip"), file("bad.tif")])).toEqual({ names: ["bad.tif"], texts: {}, tiff: null });
+  expect(await probeFiles([file("broken.zip"), file("bad.tif")]))
+    .toEqual({ names: ["bad.tif"], texts: {}, tiff: null, grids: NO_GRIDS });
+});
+
+describe("ESRI ASCII grids", () => {
+  it("names the grids, whatever their extension, and finds integer values", async () => {
+    const probe = await probeFiles([file("salas.lan", grid("1 2 3\n4 5 -9999")), file("p1.txt", grid("0 0 0\n0 0 0"))]);
+
+    expect(probe.grids).toEqual({ names: ["p1.txt", "salas.lan"], float: false });
+  });
+
+  it("takes a series for floating point once one of its first grids has a decimal", async () => {
+    const probe = await probeFiles([file("p1.txt", grid("0 0 0\n0 0 0")), file("p2.txt", grid("0 0.5 0\n0 0 0"))]);
+
+    expect(probe.grids).toEqual({ names: ["p1.txt", "p2.txt"], float: true });
+  });
+
+  it("does not take for grids files that don't start with ncols, or that are of a known type", async () => {
+    const probe = await probeFiles([file("notes.csv", "a,b\n1.5,2"), file("n.dat", grid("1 2 3"))]);
+
+    expect(probe.grids).toEqual(NO_GRIDS);
+  });
+});
+
+describe("gridHasDecimals", () => {
+  it.each([
+    ["integers", "ncols 2\nNODATA_value -9999\n1 2\n-9999 4\n", false, false],
+    ["a decimal point", "ncols 2\ncellsize 30.5\n1 2.5\n", false, true],
+    ["an exponent", "ncols 2\n1 2E-3\n", false, true],
+    ["a header decimal only", "ncols 2\nxllcorner 330744.91\ncellsize 30.5\n1 2\n", false, false],
+    ["the cut value of a sample cut short", "ncols 2\n1 2\n3 4.", true, false],
+  ])("tells %s", (_, text, cutShort, decimals) => {
+    expect(gridHasDecimals(text, cutShort)).toBe(decimals);
+  });
 });
