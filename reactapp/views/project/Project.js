@@ -1,5 +1,5 @@
 import PropTypes from "prop-types";
-import { useState, useContext, useEffect, useRef } from "react";
+import { useState, useContext, useEffect, useMemo, useRef } from "react";
 import { toast } from "react-toastify";
 import {
   AppContext,
@@ -55,6 +55,7 @@ import {
   filterDatasets, shownLinkedDatasets, sortDatasetsByKey, uploadTypeForField
 } from "../../components/project/utils/DatasetCreation";
 import * as ProjectConstants from "constants/projectConstants";
+import { mostUsedSrid } from "lib/datasetDetection/detectSrs";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import { FRAME_OBJECT, HOME, USA_EXTENT } from "constants/GraphicsWindowConstants";
 
@@ -118,6 +119,8 @@ const Project = ({ project, setProject }) => {
   const [isAscendingSort, setAscendingSort] = useState(true);
 
   const [datasets, setDatasets] = useState(sortDatasetsByKey(project.datasets, datasetSortKey));
+  // The spatial reference the Add dialogs suggest for files that name none
+  const suggestedSrid = useMemo(() => mostUsedSrid(datasets), [datasets]);
   const { setContextDatasets } = useContext(DatasetContext);
   useEffect(() => {
     // Only set the contextDatasets in this component.
@@ -1124,18 +1127,21 @@ const Project = ({ project, setProject }) => {
         onClose={closeAddMesh}
         onSubmit={handleAddDatasetSubmit}
         defaultType={uploadType}
+        suggestedSrid={suggestedSrid}
       />
       <AddGISModal
         show={showAddGIS}
         onClose={closeAddGIS}
         onSubmit={handleAddDatasetSubmit}
         defaultType={uploadType}
+        suggestedSrid={suggestedSrid}
       />
       <AddRasterModal
         show={showAddRaster}
         onClose={closeAddRaster}
         onSubmit={handleAddDatasetSubmit}
         defaultType={uploadType}
+        suggestedSrid={suggestedSrid}
       />
       <AddTabularModal
         show={showAddTabular}
@@ -1148,6 +1154,7 @@ const Project = ({ project, setProject }) => {
         onClose={closeAddGenericDataset}
         onSubmit={handleAddDatasetSubmit}
         defaultType={uploadType}
+        suggestedSrid={suggestedSrid}
       />
       <AddScenarioModal
         show={showAddScenario}
