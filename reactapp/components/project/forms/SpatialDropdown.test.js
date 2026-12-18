@@ -51,10 +51,24 @@ describe("SpatialDropdown", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   });
 
-  it("shows a saved SRID before any search", () => {
+  it("shows a saved SRID by its code, then by its name once looked up", async () => {
+    global.fetch = jest.fn(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ results: [{ id: "26913", text: "26913 NAD83 / UTM zone 13N" }] }),
+    }));
     render(<SpatialDropdown select="26913" />);
 
     expect(screen.getByText("EPSG:26913")).toBeInTheDocument();
+    expect(await screen.findByText("26913 NAD83 / UTM zone 13N (26913)")).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/rest\/spatial-reference\/query\/\?id=26913$/));
+  });
+
+  it("keeps showing the code of an SRID the lookup does not know", async () => {
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [] }) }));
+    render(<SpatialDropdown select="999999" />);
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(screen.getByText("EPSG:999999")).toBeInTheDocument();
   });
 
   it("can be disabled", () => {
