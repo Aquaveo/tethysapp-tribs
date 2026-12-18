@@ -12,7 +12,7 @@ Each dataset regenerated is recorded, so after a failure the next run regenerate
 """
 from tethysapp.tribs.cli.cli_helpers import select_datasets
 from tethysapp.tribs.cli.regenerate_viz_command import has_visualization, regenerate_dataset
-from tethysapp.tribs.data_migrations.runner import MigrationError
+from tethysapp.tribs.data_migrations.runner import MigrationIncomplete
 
 ID = '2026_12_002_regenerate_viz'
 DESCRIPTION = 'Regenerate the visualization of every dataset that has one.'
@@ -45,7 +45,7 @@ def run(context):
 
     done = len(datasets) - len(failures)
     if failures:
-        raise MigrationError(
+        raise MigrationIncomplete(
             f'Regenerated {done} of {len(datasets)} dataset(s); these failed and are in the Error status: ' +
             ', '.join(failures)
         )

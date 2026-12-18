@@ -7,7 +7,7 @@ import pytest
 from tethysapp.tribs.cli import cli_helpers
 from tethysapp.tribs.data_migrations import MIGRATIONS
 from tethysapp.tribs.data_migrations import m2026_12_002_regenerate_viz as regenerate_viz
-from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationError
+from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationIncomplete
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_regenerate_viz_goes_on_after_a_failure_and_names_every_dataset_that_fai
                                                            ValueError('bad')]
     )
 
-    with pytest.raises(MigrationError) as exc:
+    with pytest.raises(MigrationIncomplete) as exc:
         regenerate_viz.run(_context())
 
     assert regenerate.call_count == 3
@@ -101,7 +101,7 @@ def test_regenerate_viz_retry_regenerates_only_what_is_left(mocker, capsys):
     mocker.patch.object(regenerate_viz, 'select_datasets', return_value=_datasets('a', 'b', 'c'))
     regenerate = mocker.patch.object(regenerate_viz, 'regenerate_dataset', side_effect=[None, ValueError('bad'), None])
     context = _context()
-    with pytest.raises(MigrationError):
+    with pytest.raises(MigrationIncomplete):
         regenerate_viz.run(context)
     regenerate.reset_mock(side_effect=True)
 

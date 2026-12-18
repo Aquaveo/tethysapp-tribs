@@ -15,8 +15,8 @@ from tethysapp.tribs.cli.cli_helpers import (
 # The package, not MIGRATIONS: its migrations import the cli package, which imports this module
 from tethysapp.tribs import data_migrations
 from tethysapp.tribs.data_migrations.runner import (
-    MigrationLockedError, acquire_lock, database_exists, ensure_record_table, is_initialized, pending, release_lock,
-    run_pending, statuses
+    APPLIED, MigrationLockedError, acquire_lock, database_exists, ensure_record_table, is_initialized, pending, records,
+    release_lock, run_pending
 )
 
 log = logging.getLogger(f'tethys.apps.{__name__}')
@@ -29,7 +29,8 @@ def add_migrate_parser(subparsers):
         help='Run the data migrations this deployment has not applied yet.',
         description='Run the data migrations this deployment has not applied yet, in order, recording each in the '
         'primary database. A migration that fails is recorded with its reason, stops the run (exit status 1) and is '
-        'tried again on the next run.',
+        'tried again on the next run. One that finishes with some datasets failed is recorded as incomplete, naming '
+        'them; the run goes on (exit status 0), and the next run tries those datasets again.',
     )
     parser.add_argument(
         'primary_db',
@@ -61,10 +62,12 @@ def open_lock_connection(primary_db):
 
 
 def list_migrations(session, migrations):
-    recorded = statuses(session)
+    recorded = records(session)
     for migration in migrations:
-        status = recorded.get(migration.ID, 'pending')
-        print(f'  {status:<8} {migration.ID}  {migration.DESCRIPTION}')
+        status, message = recorded.get(migration.ID, ('pending', ''))
+        print(f'  {status:<10} {migration.ID}  {migration.DESCRIPTION}')
+        if status != APPLIED and message:
+            print(f'             {message}')
 
 
 def migrate(arguments, migrations=None):
@@ -126,16 +129,18 @@ def _run(arguments, migrations):
             return 0
         dry_run_note = ' (dry run: nothing is changed)' if arguments.dry_run else ''
         print_info(f'{len(todo)} pending data migration(s){dry_run_note}:')
-        ran, failed, reason = run_pending(
+        result = run_pending(
             session,
             migrations,
             lambda: make_spatial_manager(arguments.gsurl, public_url=arguments.gs_public_url),
             dry_run=arguments.dry_run,
         )
-        if failed:
+        for migration_id, message in result.incomplete:
+            print_warning(f'Data migration {migration_id} is incomplete: {message}. The next run tries them again.')
+        if result.failed:
             print_error(
-                f'Data migration {failed} failed: {reason}. Ran {len(ran)} before it; '
-                f'{len(todo) - len(ran) - 1} after it did not run.'
+                f'Data migration {result.failed} failed: {result.reason}. Ran {len(result.ran)} before it; '
+                f'{len(todo) - len(result.ran) - 1} after it did not run.'
             )
             return 1
     finally:
@@ -143,8 +148,12 @@ def _run(arguments, migrations):
 
     if arguments.dry_run:
         print_info('Dry run: nothing changed.')
+    elif result.incomplete:
+        print_warning(
+            f'Ran {len(result.ran)} data migration(s); {len(result.incomplete)} of them incomplete (see above).'
+        )
     else:
-        print_success(f'Applied {len(ran)} data migration(s).')
+        print_success(f'Applied {len(result.ran)} data migration(s).')
     return 0
 
 
