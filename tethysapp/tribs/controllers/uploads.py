@@ -4,6 +4,9 @@ The client sends each file in pieces to ``upload/chunk``, then calls ``upload/co
 accepted. After that it sends the action that uses the files (such as DATASET_CREATE) over the websocket, with the
 same action id, and the action finds the files in the action's upload directory.
 
+Before that, ``upload/resolve-srs`` names the EPSG code of a ``.prj`` file the user chose, so the upload dialog can
+pre-select its spatial reference.
+
 Only JWT bearer tokens are accepted, the same token the websocket authenticates with. Token requests need no CSRF
 token.
 
@@ -24,26 +27,43 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from tethys_sdk.routing import controller
 
 from tethysapp.tribs import uploads
+from tethysapp.tribs.spatial_reference import MAX_WKT_CHARS, resolve_wkt_to_srid
 from tethysapp.tribs.app import Tribs as app
 from tethysapp.tribs.project_access import user_can_access_project
 
 log = logging.getLogger(__name__)
 
 
+def _not_an_object(request):
+    """A Response refusing a body that is not a JSON object or form fields, or None."""
+    if isinstance(request.data, dict):
+        return None
+    # A JSON body can be any JSON value; the fields the endpoints read are only in an object.
+    return Response({'error': 'Expected a JSON object or form fields.'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _project_access_refusal(request, resource_id):
+    """A Response refusing a user who cannot open the project, or None."""
+    session_maker = app.get_persistent_store_database(app.DATABASE_NAME, as_sessionmaker=True)
+    if not user_can_access_project(session_maker, request.user, resource_id, request.path):
+        return Response({'error': 'You do not have access to this project.'}, status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
 def _project_upload_dir(request, resource_id):
     """Return the action's upload directory, or a Response refusing the request."""
-    if not isinstance(request.data, dict):
-        # A JSON body can be any JSON value; the fields below are only in an object.
-        return None, Response({'error': 'Expected a JSON object or form fields.'}, status=status.HTTP_400_BAD_REQUEST)
+    refusal = _not_an_object(request)
+    if refusal:
+        return None, refusal
     action_id = request.data.get('forActionId')
     try:
         upload_dir = uploads.get_uploads_dir(app.get_app_workspace().path, resource_id, action_id)
     except ValueError as e:
         return None, Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-    session_maker = app.get_persistent_store_database(app.DATABASE_NAME, as_sessionmaker=True)
-    if not user_can_access_project(session_maker, request.user, resource_id, request.path):
-        return None, Response({'error': 'You do not have access to this project.'}, status=status.HTTP_403_FORBIDDEN)
+    refusal = _project_access_refusal(request, resource_id)
+    if refusal:
+        return None, refusal
     return upload_dir, None
 
 
@@ -121,6 +141,38 @@ def _upload_complete(request, resource_id):
     return Response({'fileNames': file_names})
 
 
+@api_view(['POST'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+@parser_classes([JSONParser])
+def _resolve_srs(request, resource_id):
+    """Name the EPSG code of a spatial reference spelled out as WKT (the text of a .prj file).
+
+    JSON body: ``{"wkt": <WKT>}``. Returns ``{"srid": <EPSG code>, "name": <its name>}``, both null when the WKT
+    names no EPSG code (see ``resolve_wkt_to_srid``).
+    """
+    refusal = _not_an_object(request)
+    if refusal:
+        return refusal
+    try:
+        uploads.validate_uuid(resource_id, 'project id')
+    except ValueError as e:
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    wkt = request.data.get('wkt')
+    if not isinstance(wkt, str) or not wkt.strip():
+        return Response({'error': 'Expected the WKT as a string in "wkt".'}, status=status.HTTP_400_BAD_REQUEST)
+    if len(wkt) > MAX_WKT_CHARS:
+        return Response(
+            {'error': f'The WKT is longer than {MAX_WKT_CHARS} characters.'}, status=status.HTTP_400_BAD_REQUEST
+        )
+    refusal = _project_access_refusal(request, resource_id)
+    if refusal:
+        return refusal
+
+    srid, name = resolve_wkt_to_srid(wkt)
+    return Response({'srid': srid, 'name': name})
+
+
 # login_required=False: Tethys' login check is session based and would redirect a token request to the login page.
 # The DRF views authenticate the token and refuse anonymous requests with 401 instead.
 upload_chunk = controller(name='project_upload_chunk', url='project/{resource_id}/upload/chunk',
@@ -129,3 +181,7 @@ upload_chunk = controller(name='project_upload_chunk', url='project/{resource_id
 upload_complete = controller(
     name='project_upload_complete', url='project/{resource_id}/upload/complete', login_required=False
 )(_off_shared_thread(_upload_complete))
+
+resolve_srs = controller(
+    name='project_upload_resolve_srs', url='project/{resource_id}/upload/resolve-srs', login_required=False
+)(_off_shared_thread(_resolve_srs))
