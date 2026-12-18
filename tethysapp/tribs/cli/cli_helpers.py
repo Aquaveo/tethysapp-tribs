@@ -98,20 +98,55 @@ def parse_dataset_type(value):
 
 def make_session(primary_db):
     """A SQLAlchemy session on the primary tRIBS database."""
-    return sessionmaker(bind=create_engine(primary_db))()
+    # pool_pre_ping: a long command leaves pooled connections idle, and the server may have ended them since
+    return sessionmaker(bind=create_engine(primary_db, pool_pre_ping=True))()
 
 
-def make_spatial_manager(gsurl):
-    """The spatial manager for the given GeoServer REST url (same setup as ``tribs init``)."""
+def public_rest_endpoint(public_url):
+    """The GeoServer REST endpoint for a public GeoServer url given as Tethys takes it, ``<protocol>://<host>[:port]``.
+
+    ``http://localhost:8080`` and ``http://localhost:8080/geoserver/rest`` both give
+    ``http://localhost:8080/geoserver/rest/``.
+    """
+    base = public_url.rstrip('/')
+    if not base.endswith('/geoserver/rest'):
+        base += '/geoserver/rest'
+    return base + '/'
+
+
+def make_spatial_manager(gsurl, public_url=None):
+    """The spatial manager for the given GeoServer REST url (same setup as ``tribs init``).
+
+    Args:
+        gsurl (str): GeoServer REST url the server reaches, with credentials.
+        public_url (str): GeoServer url the browser reaches (``<protocol>://<host>[:port]``). Visualizations made
+            with this spatial manager point their WMS and legend urls at it; without it they point at ``gsurl``,
+            which a browser usually cannot reach (e.g. ``http://geoserver:8080``).
+    """
     url = parse_url(gsurl)
     try:
         node_ports = json.loads(os.environ.get('GEOSERVER_CLUSTER_PORTS'))
     except (json.JSONDecodeError, TypeError):
         node_ports = [8081, 8082, 8083, 8084]
     geoserver_engine = GeoServerSpatialDatasetEngine(
-        endpoint=url.endpoint, username=url.username, password=url.password, node_ports=node_ports
+        endpoint=url.endpoint,
+        username=url.username,
+        password=url.password,
+        public_endpoint=public_rest_endpoint(public_url) if public_url else None,
+        node_ports=node_ports,
     )
     return TribsSpatialManager(geoserver_engine=geoserver_engine)
+
+
+def add_gs_public_url_argument(parser):
+    """The ``--gs-public-url`` option of the commands that make visualizations."""
+    parser.add_argument(
+        '--gs-public-url',
+        metavar='URL',
+        help='GeoServer url the browser reaches, as given to "tethys services create spatial -p" '
+        '(e.g.: "https://tribs.aquaveo.com" or "http://localhost:8080"). WMS layers and legends point at it. '
+        'Without it they point at the gsurl, which a browser usually cannot reach.',
+    )
 
 
 def select_datasets(session, dataset_types=(), dataset_ids=(), project_id=None, include=None):
