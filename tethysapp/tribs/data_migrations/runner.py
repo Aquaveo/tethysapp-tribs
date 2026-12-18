@@ -1,0 +1,244 @@
+"""Run the data migrations that a deployment target has not applied yet, and record what each did.
+
+A data migration brings existing data up to date with a release: it regenerates visualizations, rewrites dataset
+attributes and the like. Each one runs once per deployment target. Whether it has is recorded in the
+``tribs_data_migrations`` table of the primary database, one row per migration:
+
+- ``applied``: it ran to the end. It is never run again.
+- ``failed``: it raised. The row holds the reason, and the next run tries it again, so a migration must be safe to
+  run more than once (and to run again after it failed half way).
+
+A migration that works through many items (datasets) can record each one it finishes (``MigrationContext.mark_done``,
+in ``tribs_data_migration_items``) and skip those on the next run (``is_done``), so a retry picks up where the failed
+run stopped. Those rows are deleted once the migration is applied.
+
+A new primary database starts with every known migration recorded as applied (see ``stamp_all``), because there is
+no old data to bring up to date.
+"""
+import importlib.metadata
+import logging
+import time
+from datetime import datetime, timezone
+
+from sqlalchemy import Column, DateTime, String, Text, create_engine, delete, inspect, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, declarative_base
+
+log = logging.getLogger(f'tethys.apps.{__name__}')
+
+APPLIED = 'applied'
+FAILED = 'failed'
+
+# Any fixed number: it only has to differ from the other advisory locks taken on the same database
+LOCK_KEY = 2502044
+
+# The table every initialized primary database has (atcore's resources, which datasets are)
+INITIALIZED_MARKER_TABLE = 'app_users_resources'
+
+Base = declarative_base()
+
+
+class DataMigrationRecord(Base):
+    """What became of one data migration on this deployment target."""
+    __tablename__ = 'tribs_data_migrations'
+
+    id = Column(String(128), primary_key=True)
+    status = Column(String(16), nullable=False)
+    ran_at = Column(DateTime(timezone=True), nullable=False)
+    app_version = Column(String(64), nullable=False)
+    message = Column(Text, nullable=False, default='')
+
+
+class DataMigrationItem(Base):
+    """One item (a dataset) a migration that has not been applied yet has finished."""
+    __tablename__ = 'tribs_data_migration_items'
+
+    migration_id = Column(String(128), primary_key=True)
+    item_id = Column(String(128), primary_key=True)
+
+
+class MigrationContext:
+    """What a migration's ``run(context)`` works with.
+
+    Attributes:
+        session (Session): Session on the primary database. The migration commits its own work.
+        spatial_manager (TribsSpatialManager): GeoServer access, made the first time it is used.
+        dry_run (bool): Report what would be done without changing anything.
+    """
+    def __init__(self, session, make_spatial_manager, dry_run=False, migration_id=None):
+        self.session = session
+        self.dry_run = dry_run
+        self.migration_id = migration_id
+        self._make_spatial_manager = make_spatial_manager
+        self._spatial_manager = None
+
+    def is_done(self, item_id):
+        """Whether an earlier run of this migration finished ``item_id`` (see ``mark_done``)."""
+        return self.session.get(DataMigrationItem, (self.migration_id, str(item_id))) is not None
+
+    def mark_done(self, item_id):
+        """Record that this migration finished ``item_id``, and commit, so a retry after a failure skips it."""
+        if self.dry_run:
+            return
+        self.session.merge(DataMigrationItem(migration_id=self.migration_id, item_id=str(item_id)))
+        self.session.commit()
+
+    @property
+    def spatial_manager(self):
+        if self._spatial_manager is None:
+            self._spatial_manager = self._make_spatial_manager()
+        return self._spatial_manager
+
+    @staticmethod
+    def report(message):
+        print(f'  {message}')
+
+
+class MigrationError(Exception):
+    """A migration did not finish. Its message is recorded and shown."""
+
+
+class MigrationLockedError(Exception):
+    """Another run holds the migration lock."""
+
+
+def app_version():
+    try:
+        return importlib.metadata.version('tethysapp-tribs')
+    except importlib.metadata.PackageNotFoundError:
+        return 'unknown'
+
+
+def database_exists(primary_db, attempts=24, wait_seconds=5):
+    """Whether the database named in the ``primary_db`` url exists on its server.
+
+    The server may still be starting (a new deployment starts it alongside the app): the connection is tried
+    ``attempts`` times, ``wait_seconds`` apart, before its error is raised.
+    """
+    url = make_url(primary_db)
+    engine = create_engine(url.set(database='postgres'))
+    try:
+        for attempt in range(1, attempts + 1):
+            try:
+                with engine.connect() as connection:
+                    found = connection.execute(text('SELECT 1 FROM pg_database WHERE datname = :name'), {
+                        'name': url.database
+                    }).scalar()
+                return found is not None
+            except OperationalError:
+                if attempt == attempts:
+                    raise
+                log.warning(f'The database server is not accepting connections yet (attempt {attempt} of {attempts}).')
+                time.sleep(wait_seconds)
+    finally:
+        engine.dispose()
+
+
+def is_initialized(connection):
+    """Whether the app has created its tables in this database yet."""
+    return inspect(connection).has_table(INITIALIZED_MARKER_TABLE)
+
+
+def ensure_record_table(connection):
+    """Create the record tables if they do not exist. Hold the migration lock: two creators at once collide."""
+    Base.metadata.create_all(
+        bind=connection, tables=[DataMigrationRecord.__table__, DataMigrationItem.__table__], checkfirst=True
+    )
+
+
+def stamp_all(bind, migrations):
+    """Record every migration as applied: for a new database, which has no old data to migrate.
+
+    Waits for a ``tribs migrate`` run that started first (it holds the migration lock) and keeps what it recorded.
+
+    Args:
+        bind (Engine or Connection): The primary database.
+        migrations (list): Migration modules.
+    """
+    session = Session(bind=bind)
+    try:
+        # Taken and released here, not held to the end of the transaction: the caller's transaction may outlast this
+        session.execute(text('SELECT pg_advisory_lock(:key)'), {'key': LOCK_KEY})
+        ensure_record_table(session.connection())
+        now, version = datetime.now(timezone.utc), app_version()
+        for migration in migrations:
+            session.execute(
+                insert(DataMigrationRecord).values(
+                    id=migration.ID,
+                    status=APPLIED,
+                    ran_at=now,
+                    app_version=version,
+                    message='new database: nothing to migrate'
+                ).on_conflict_do_nothing(index_elements=['id'])
+            )
+        session.commit()
+    finally:
+        session.rollback()  # a failure above leaves the transaction unusable for the unlock
+        session.execute(text('SELECT pg_advisory_unlock(:key)'), {'key': LOCK_KEY})
+        session.close()
+
+
+def statuses(session):
+    """``{migration id: status}`` of every recorded migration."""
+    return dict(session.query(DataMigrationRecord.id, DataMigrationRecord.status))
+
+
+def pending(session, migrations):
+    """The migrations not recorded as applied, in the order they run."""
+    done = {migration_id for migration_id, status in statuses(session).items() if status == APPLIED}
+    return [migration for migration in migrations if migration.ID not in done]
+
+
+def _record(session, migration_id, status, message):
+    record = session.get(DataMigrationRecord, migration_id) or DataMigrationRecord(id=migration_id)
+    record.status = status
+    record.ran_at = datetime.now(timezone.utc)
+    record.app_version = app_version()
+    record.message = message or ''
+    session.add(record)
+
+
+def run_pending(session, migrations, make_spatial_manager, dry_run=False):
+    """Run the pending migrations in order, recording each, and stop at the first that fails.
+
+    Args:
+        session (Session): Session on an initialized primary database whose record table exists.
+        migrations (list): Migration modules (``ID``, ``DESCRIPTION``, ``run(context)``), in the order they run.
+        make_spatial_manager (callable): Makes the spatial manager, if a migration needs one.
+        dry_run (bool): Have each migration report what it would do; record nothing.
+
+    Returns:
+        tuple: (ids of the migrations that ran, the id of the one that failed or None, why it failed or None).
+    """
+    ran = []
+    for migration in pending(session, migrations):
+        print(f'{migration.ID}: {migration.DESCRIPTION}')
+        context = MigrationContext(session, make_spatial_manager, dry_run=dry_run, migration_id=migration.ID)
+        try:
+            summary = migration.run(context)
+        except Exception as e:
+            session.rollback()  # the failure may have left the transaction unusable
+            log.exception(f'Data migration {migration.ID} failed')
+            reason = str(e) if isinstance(e, MigrationError) else f'{type(e).__name__}: {e}'
+            if not dry_run:
+                _record(session, migration.ID, FAILED, reason)
+                session.commit()
+            return ran, migration.ID, reason
+        if not dry_run:
+            _record(session, migration.ID, APPLIED, summary)
+            session.execute(delete(DataMigrationItem).where(DataMigrationItem.migration_id == migration.ID))
+            session.commit()
+        ran.append(migration.ID)
+    return ran, None, None
+
+
+def acquire_lock(connection):
+    """Take the migration lock on ``connection`` for as long as it stays open, or raise MigrationLockedError."""
+    if not connection.execute(text('SELECT pg_try_advisory_lock(:key)'), {'key': LOCK_KEY}).scalar():
+        raise MigrationLockedError('Another data migration run is in progress on this database.')
+
+
+def release_lock(connection):
+    connection.execute(text('SELECT pg_advisory_unlock(:key)'), {'key': LOCK_KEY})
