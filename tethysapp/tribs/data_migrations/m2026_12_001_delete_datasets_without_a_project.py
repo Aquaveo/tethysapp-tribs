@@ -65,8 +65,7 @@ def run(context):
 
     if failures and not deleted and not left:
         raise MigrationError(
-            f'None of the {len(failures)} dataset(s) without a project could be deleted: ' +
-            ', '.join(failures)
+            f'None of the {len(failures)} dataset(s) without a project could be deleted: ' + ', '.join(failures)
         )
     if failures or left:
         message = f'Deleted {len(deleted)} of {len(datasets)} dataset(s) without a project'

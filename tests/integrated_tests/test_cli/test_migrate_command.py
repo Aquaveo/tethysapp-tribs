@@ -319,9 +319,8 @@ def test_an_incomplete_migration_does_not_fail_the_run_and_is_retried_for_what_i
 
     assert migrate([partial, last]) == 0
 
-    assert (record(db_session, partial).status, record(db_session, partial).message) == (
-        'incomplete', 'Regenerated 2 of 3 dataset(s); these failed: b'
-    )
+    assert (record(db_session, partial).status,
+            record(db_session, partial).message) == ('incomplete', 'Regenerated 2 of 3 dataset(s); these failed: b')
     assert record(db_session, last).status == 'applied'
     out = capsys.readouterr().out
     assert f'Data migration {migration_id} is incomplete: Regenerated 2 of 3 dataset(s); these failed: b.' in out

@@ -184,9 +184,11 @@ def database_exists(primary_db, attempts=24, wait_seconds=5):
         for attempt in range(1, attempts + 1):
             try:
                 with engine.connect() as connection:
-                    found = connection.execute(text('SELECT 1 FROM pg_database WHERE datname = :name'), {
-                        'name': url.database
-                    }).scalar()
+                    found = connection.execute(
+                        text('SELECT 1 FROM pg_database WHERE datname = :name'), {
+                            'name': url.database
+                        }
+                    ).scalar()
                 return found is not None
             except OperationalError:
                 if attempt == attempts:

@@ -13,7 +13,6 @@ from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationEr
 
 from tests.integrated_tests.test_cli.command_session import CommandSession
 
-
 # Older than the migration's MIN_AGE: a dataset whose project was deleted some time ago
 LONG_AGO = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)  # naive UTC, as atcore stores it
 

@@ -258,7 +258,9 @@ def test_check_geoserver_passes_when_the_rest_api_answers(mocker):
 
 def test_check_geoserver_waits_for_a_geoserver_that_is_starting(mocker):
     get = mocker.patch.object(
-        runner.requests, 'get', side_effect=[requests.ConnectionError('refused'), _answer(503), _answer(200)]
+        runner.requests, 'get', side_effect=[requests.ConnectionError('refused'),
+                                             _answer(503),
+                                             _answer(200)]
     )
     sleep = mocker.patch.object(runner.time, 'sleep')
 
