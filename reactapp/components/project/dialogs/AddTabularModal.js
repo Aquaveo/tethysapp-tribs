@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import FormModal from "components/dialogs/FormModal";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, DATASET_TYPE_TO_NORMALIZED_STRING } from "constants/projectConstants";
 import useDatasetFileDetection from "hooks/useDatasetFileDetection";
+import DetectionHint from "components/project/forms/DetectionHint";
 import removeZipExtension from "lib/removeZipExt";
 
 // The types this dialog offers
@@ -130,6 +131,9 @@ const AddTabularModal = ({ onSubmit, onClose, show = false, defaultType }) => {
               <Form.Control.Feedback type="invalid">
                 Please provide a type for the Tabular Dataset.
               </Form.Control.Feedback>
+            )}
+            {detection.typeSource === "detected" && (
+              <DetectionHint testId="type-source">Detected from the files</DetectionHint>
             )}
           </Form.Group>
         </>

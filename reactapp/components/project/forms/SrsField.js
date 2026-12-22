@@ -1,10 +1,8 @@
 import Form from "react-bootstrap/Form";
 import PropTypes from "prop-types";
 
+import DetectionHint from "./DetectionHint";
 import SpatialDropdown from "./SpatialDropdown";
-
-// Dark goldenrod: the hint stands out, and still reads on white (5.2:1)
-const HINT_STYLE = { color: "#946200", fontWeight: 500 };
 
 /**
  * The spatial reference field of an add-dataset dialog, with a line saying where a value it did not get from the user
@@ -22,7 +20,7 @@ function SrsField({ srid, source = null, from = null, onChange }) {
     <Form.Group className="mb-3" controlId="spatial-reference-system-control">
       <Form.Label>Spatial Reference System</Form.Label>
       <SpatialDropdown onSelect={(option) => onChange(option?.value ?? "")} select={srid} isClearable />
-      {hint && <Form.Text style={HINT_STYLE} data-testid="srs-source">{hint}</Form.Text>}
+      {hint && <DetectionHint testId="srs-source">{hint}</DetectionHint>}
     </Form.Group>
   );
 }
