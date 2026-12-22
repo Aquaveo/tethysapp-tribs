@@ -5,8 +5,9 @@ attributes and the like. Each one runs once per deployment target. Whether it ha
 ``tribs_data_migrations`` table of the primary database, one row per migration:
 
 - ``applied``: it ran to the end. It is never run again.
-- ``incomplete``: it ran to the end, but some of its items (datasets) failed; it raised ``MigrationIncomplete``. The
-  row names them. The run goes on to the next migration and does not fail, and the next run tries this one again.
+- ``incomplete``: it stopped in order, but some of its items (datasets) failed or were left when the time budget
+  ended; it raised ``MigrationIncomplete``. The row says which. The run goes on to the next migration and does not
+  fail (it passes with warnings), and the next run tries this one again.
 - ``failed``: it raised anything else. The row holds the reason, the run stops and fails, and the next run tries it
   again.
 
@@ -14,6 +15,15 @@ A migration must therefore be safe to run more than once, and to run again after
 through many items can record each one it finishes (``MigrationContext.mark_done``, in
 ``tribs_data_migration_items``) and skip those on the next run (``is_done``), so a retry only does what is left. Those
 rows are deleted once the migration is applied.
+
+A run can have a time budget (``tribs migrate --time-budget``), for a deployment that ends the run after a fixed time.
+A migration that works through many items asks ``MigrationContext.out_of_time`` before each one and, when the budget
+is spent, stops and raises ``MigrationIncomplete``, so the run ends recorded instead of being killed part way through
+an item, and the next run continues.
+
+Items that fail make a migration ``incomplete`` only when that is a problem with those items. A migration raises
+``MigrationError`` instead, which fails the run, when none of its items has ever succeeded or what it needs (GeoServer,
+see ``MigrationContext.check_geoserver``) cannot be used: such a failure is not about the items.
 
 A new primary database starts with every known migration recorded as applied (see ``stamp_all``), because there is
 no old data to bring up to date.
@@ -71,11 +81,13 @@ class MigrationContext:
         session (Session): Session on the primary database. The migration commits its own work.
         spatial_manager (TribsSpatialManager): GeoServer access, made the first time it is used.
         dry_run (bool): Report what would be done without changing anything.
+        deadline (float): When the run's time budget ends, as ``time.monotonic()`` gives it. None: no budget.
     """
-    def __init__(self, session, make_spatial_manager, dry_run=False, migration_id=None):
+    def __init__(self, session, make_spatial_manager, dry_run=False, migration_id=None, deadline=None):
         self.session = session
         self.dry_run = dry_run
         self.migration_id = migration_id
+        self.deadline = deadline
         self._make_spatial_manager = make_spatial_manager
         self._spatial_manager = None
 
@@ -90,11 +102,26 @@ class MigrationContext:
         self.session.merge(DataMigrationItem(migration_id=self.migration_id, item_id=str(item_id)))
         self.session.commit()
 
+    def out_of_time(self):
+        """Whether the run's time budget is spent: ask before each item, and stop with ``MigrationIncomplete``."""
+        return self.deadline is not None and time.monotonic() >= self.deadline
+
     @property
     def spatial_manager(self):
         if self._spatial_manager is None:
             self._spatial_manager = self._make_spatial_manager()
         return self._spatial_manager
+
+    def check_geoserver(self):
+        """Raise MigrationError unless GeoServer answers with the credentials given.
+
+        For a migration whose every item needs GeoServer: checked once before the items, an outage fails the
+        migration instead of failing each item in turn.
+        """
+        try:
+            self.spatial_manager.gs_engine.validate()
+        except Exception as e:
+            raise MigrationError(f'GeoServer cannot be used ({type(e).__name__}: {e})') from e
 
     @staticmethod
     def report(message):
@@ -106,8 +133,8 @@ class MigrationError(Exception):
 
 
 class MigrationIncomplete(MigrationError):
-    """A migration finished, but some of its items failed. Its message, which names them, is recorded and shown; the
-    run goes on, and the next run tries the migration again."""
+    """A migration stopped in order, but some of its items failed or are left for the next run. Its message, which
+    says which, is recorded and shown; the run goes on, and the next run tries the migration again."""
 
 
 class RunResult(NamedTuple):
@@ -234,7 +261,7 @@ def _record(session, migration_id, status, message):
     session.add(record)
 
 
-def run_pending(session, migrations, make_spatial_manager, dry_run=False):
+def run_pending(session, migrations, make_spatial_manager, dry_run=False, deadline=None):
     """Run the pending migrations in order, recording each, and stop at the first that fails (an incomplete one does
     not stop the run).
 
@@ -243,6 +270,7 @@ def run_pending(session, migrations, make_spatial_manager, dry_run=False):
         migrations (list): Migration modules (``ID``, ``DESCRIPTION``, ``run(context)``), in the order they run.
         make_spatial_manager (callable): Makes the spatial manager, if a migration needs one.
         dry_run (bool): Have each migration report what it would do; record nothing.
+        deadline (float): When the run's time budget ends (see ``MigrationContext``). None: no budget.
 
     Returns:
         RunResult: What ran, what was incomplete, and what failed.
@@ -250,7 +278,9 @@ def run_pending(session, migrations, make_spatial_manager, dry_run=False):
     ran, incomplete = [], []
     for migration in pending(session, migrations):
         print(f'{migration.ID}: {migration.DESCRIPTION}')
-        context = MigrationContext(session, make_spatial_manager, dry_run=dry_run, migration_id=migration.ID)
+        context = MigrationContext(
+            session, make_spatial_manager, dry_run=dry_run, migration_id=migration.ID, deadline=deadline
+        )
         try:
             summary = migration.run(context)
         except MigrationIncomplete as e:

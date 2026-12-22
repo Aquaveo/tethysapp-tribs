@@ -1,7 +1,9 @@
 {{/*
 A Job, run as a post-install/post-upgrade hook, that runs the app's pending data migrations (tribs migrate). A
 migration that fails as a whole fails the release; its reason is in the Job's log and in `tribs migrate --list`, and
-the next release tries it again. One whose datasets partly fail is recorded as incomplete and does not. On a new
+the next release tries it again. One whose datasets partly fail is recorded as incomplete and does not. The run stops
+by itself after timeBudgetSeconds, between datasets, and the next release continues it: keep that shorter than
+activeDeadlineSeconds by more than the slowest dataset takes, or the Job is ended part way through one. On a new
 install the app has not created its database yet, so the Job finds nothing to do.
 
 Takes a dict:
@@ -55,6 +57,7 @@ spec:
               "postgresql://$APP_DB_USERNAME:$APP_DB_PASSWORD@$APP_DB_HOST:$APP_DB_PORT/tribs_primary_db"
               "$TETHYS_GS_PROTOCOL://$TETHYS_GS_USERNAME:$TETHYS_GS_PASSWORD@$TETHYS_GS_HOST:$TETHYS_GS_PORT/geoserver/rest/"
               --gs-public-url "$TETHYS_GS_PROTOCOL_PUB://$TETHYS_GS_HOST_PUB$PORT_SEPARATOR$TETHYS_GS_PORT_PUB"
+              --time-budget {{ $m.timeBudgetSeconds | default 2700 }}
           env:
             {{- include "tribs-common.dataServicesEnv" . | nindent 12 }}
           resources:

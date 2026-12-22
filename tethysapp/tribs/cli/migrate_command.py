@@ -5,6 +5,7 @@ this command after every upgrade (the Helm chart's migrate Job); it is safe to r
 """
 import logging
 import sys
+import time
 
 from sqlalchemy import create_engine
 
@@ -29,8 +30,9 @@ def add_migrate_parser(subparsers):
         help='Run the data migrations this deployment has not applied yet.',
         description='Run the data migrations this deployment has not applied yet, in order, recording each in the '
         'primary database. A migration that fails is recorded with its reason, stops the run (exit status 1) and is '
-        'tried again on the next run. One that finishes with some datasets failed is recorded as incomplete, naming '
-        'them; the run goes on (exit status 0), and the next run tries those datasets again.',
+        'tried again on the next run. One that stops with some datasets failed, or left when the time budget ended, '
+        'is recorded as incomplete, saying which; the run goes on and passes with warnings (exit status 0), and the '
+        'next run tries those datasets again.',
     )
     parser.add_argument(
         'primary_db',
@@ -46,6 +48,14 @@ def add_migrate_parser(subparsers):
     parser.add_argument('--list', action='store_true', help='List every migration and its status; run nothing.')
     parser.add_argument(
         '--dry-run', action='store_true', help='Say what the pending migrations would do without changing anything.'
+    )
+    parser.add_argument(
+        '--time-budget',
+        type=int,
+        metavar='SECONDS',
+        help='Stop starting new datasets this long after the command started, and record the migration in progress '
+        'as incomplete, for the next run to continue. Give a deployment that ends the run after a fixed time a '
+        'budget shorter than that by more than the slowest dataset takes. Default: no budget.',
     )
     parser.set_defaults(func=main)
     return parser
@@ -74,9 +84,12 @@ def migrate(arguments, migrations=None):
     """Commandline interface for running the pending data migrations.
 
     Returns:
-        int: 0 when nothing failed (including when there was nothing to do), 1 otherwise.
+        int: 0 when nothing failed (including when there was nothing to do, and when migrations are incomplete: the
+            last line then starts "Passed with warnings"), 1 otherwise.
     """
     migrations = data_migrations.MIGRATIONS if migrations is None else migrations
+    # From here, not from the first migration: whatever ends the run counts from the start of the command
+    deadline = None if arguments.time_budget is None else time.monotonic() + arguments.time_budget
     print_header('Running tRIBS data migrations...')
     if not database_exists(arguments.primary_db):
         print_warning(
@@ -102,7 +115,7 @@ def migrate(arguments, migrations=None):
             print_error(str(e))
             return 1
         try:
-            return _run(arguments, migrations)
+            return _run(arguments, migrations, deadline)
         finally:
             try:
                 release_lock(lock_connection)
@@ -113,7 +126,7 @@ def migrate(arguments, migrations=None):
         engine.dispose()
 
 
-def _run(arguments, migrations):
+def _run(arguments, migrations, deadline):
     session = make_session(arguments.primary_db)
     try:
         ensure_record_table(session.connection())
@@ -134,9 +147,10 @@ def _run(arguments, migrations):
             migrations,
             lambda: make_spatial_manager(arguments.gsurl, public_url=arguments.gs_public_url),
             dry_run=arguments.dry_run,
+            deadline=deadline,
         )
         for migration_id, message in result.incomplete:
-            print_warning(f'Data migration {migration_id} is incomplete: {message}. The next run tries them again.')
+            print_warning(f'Data migration {migration_id} is incomplete: {message}. The next run continues it.')
         if result.failed:
             print_error(
                 f'Data migration {result.failed} failed: {result.reason}. Ran {len(result.ran)} before it; '
@@ -149,8 +163,10 @@ def _run(arguments, migrations):
     if arguments.dry_run:
         print_info('Dry run: nothing changed.')
     elif result.incomplete:
+        # Deploy pipelines look for "Passed with warnings" in the migrate Job's log (helm/tribs-common/README.md)
         print_warning(
-            f'Ran {len(result.ran)} data migration(s); {len(result.incomplete)} of them incomplete (see above).'
+            f'Passed with warnings: {len(result.incomplete)} of the {len(result.ran)} data migration(s) that ran '
+            'are incomplete (see above). Run again to continue them; `tribs migrate --list` shows what is left.'
         )
     else:
         print_success(f'Applied {len(result.ran)} data migration(s).')

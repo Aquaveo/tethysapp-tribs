@@ -297,11 +297,14 @@ docker compose exec web bash -c 'micromamba run -n $CONDA_ENV_NAME tribs migrate
   Migrations that make visualizations point WMS layers and legends at it.
 - Migrations run in order. When some of a migration's datasets fail (a visualization that cannot be regenerated, a
   dataset that cannot be deleted), the migration is recorded as `incomplete`, naming them (shown by `--list`). The
-  command warns and goes on, and exits with status 0, so a deploy does not fail. The next run tries just those
-  datasets again.
-- A migration that fails as a whole (the database cannot be reached, a bug) is recorded with its reason
-  and stops the run with exit status 1, which fails a deploy. The next run tries it again, so every migration is safe
-  to run more than once.
+  command warns and goes on, and exits with status 0, so a deploy does not fail. Its last line then starts "Passed
+  with warnings". The next run tries just those datasets again.
+- `--time-budget SECONDS` makes the run stop by itself, between datasets, that long after it started. The migration
+  in progress is recorded as `incomplete` and the next run continues it. The migrate Job uses it
+  (`migrations.timeBudgetSeconds`) to stop before the Job's deadline ends it part way through a dataset.
+- A migration that fails as a whole is recorded with its reason and stops the run with exit status 1, which fails a
+  deploy: the database or GeoServer cannot be reached, a bug, or datasets failed and none has ever succeeded. The
+  next run tries it again, so every migration is safe to run more than once.
 - A new primary database starts with every migration recorded as applied: it has no old data to migrate.
 - To add one, see `tethysapp/tribs/data_migrations/__init__.py`, and list it in the release notes.
 

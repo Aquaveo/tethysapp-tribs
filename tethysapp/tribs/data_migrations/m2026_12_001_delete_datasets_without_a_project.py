@@ -9,14 +9,17 @@ A dataset being created has no project yet either: ``Dataset.new`` saves it befo
 copies in its files, which can take minutes. Only datasets older than ``MIN_AGE`` are deleted, so one being created
 while the migration runs (it runs while the app and its jobs are up) is left alone.
 
-Running it again deletes whatever datasets without a project are left: safe.
+Running it again deletes whatever datasets without a project are left: safe. It stops between datasets when the
+run's time budget is spent. It fails, instead of ending incomplete, when datasets failed and none was deleted: a
+dataset that cannot be deleted is a bug or a database problem (a GeoServer layer that cannot be removed does not stop
+a delete), and with nothing deleted there is no sign it is about single datasets.
 """
 from datetime import datetime, timedelta, timezone
 
 from tribs_adapter.resources import Dataset
 
 from tethysapp.tribs.cli.delete_datasets_command import delete_dataset
-from tethysapp.tribs.data_migrations.runner import MigrationIncomplete
+from tethysapp.tribs.data_migrations.runner import MigrationError, MigrationIncomplete
 
 ID = '2026_12_001_delete_datasets_without_a_project'
 DESCRIPTION = 'Delete the datasets that belong to no project (left behind by deleted projects).'
@@ -36,13 +39,18 @@ def run(context):
             context.report(f'would delete {dataset.id}  {dataset.name}')
         return ''
 
-    deleted, failures = [], []
-    for dataset in datasets:
+    spatial_manager = context.spatial_manager  # made here: failing to make it is not a dataset's failure
+    deleted, failures, left = [], [], 0
+    for position, dataset in enumerate(datasets):
+        if context.out_of_time():
+            left = len(datasets) - position
+            context.report(f'The time budget is spent: {left} dataset(s) are left for the next run.')
+            break
         # Kept as strings: the instance is gone after the commit
         dataset_id, name = str(dataset.id), dataset.name
         try:
-            delete_dataset(session, context.spatial_manager, dataset)
-        except Exception as e:  # keep going; the migration fails at the end, naming every dataset that failed
+            delete_dataset(session, spatial_manager, dataset)
+        except Exception as e:  # keep going; the migration ends incomplete, naming every dataset that failed
             session.rollback()
             failures.append(dataset_id)
             context.report(f'{dataset_id} could not be deleted: {e}')
@@ -50,9 +58,16 @@ def run(context):
             deleted.append(dataset_id)
             context.report(f'deleted {dataset_id}  {name}')
 
-    if failures:
-        raise MigrationIncomplete(
-            f'Deleted {len(deleted)} of {len(datasets)} dataset(s) without a project; these could not be deleted: ' +
+    if failures and not deleted:
+        raise MigrationError(
+            f'None of the {len(failures)} dataset(s) without a project that were tried could be deleted: ' +
             ', '.join(failures)
         )
+    if failures or left:
+        message = f'Deleted {len(deleted)} of {len(datasets)} dataset(s) without a project'
+        if left:
+            message += f'; stopped when the time budget was spent, with {left} left'
+        if failures:
+            message += '; these could not be deleted: ' + ', '.join(failures)
+        raise MigrationIncomplete(message)
     return f'Deleted {len(deleted)} dataset(s) without a project.'

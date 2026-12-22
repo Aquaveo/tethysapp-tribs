@@ -89,9 +89,11 @@ tethys:
 
 
 # The Job that runs the app's pending data migrations (tribs migrate) after every install and upgrade
-# (helm/tribs-common). Helm waits for it: give helm upgrade a --timeout longer than activeDeadlineSeconds.
+# (helm/tribs-common). Helm waits for it: give helm upgrade a --timeout longer than activeDeadlineSeconds. The run
+# stops by itself, between datasets, after timeBudgetSeconds, and the next release continues it.
 migrations:
   enabled: true
+  timeBudgetSeconds: 2700
   activeDeadlineSeconds: 3300
   # Empty: the app container's resources
   resources: {}

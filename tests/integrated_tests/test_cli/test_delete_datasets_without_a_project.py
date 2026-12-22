@@ -8,7 +8,7 @@ from tethysext.atcore.models.file_database import FileCollection
 from tribs_adapter.resources import Dataset
 
 from tethysapp.tribs.data_migrations import m2026_12_001_delete_datasets_without_a_project as migration
-from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationIncomplete
+from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationError, MigrationIncomplete
 
 from tests.integrated_tests.test_cli.command_session import CommandSession
 
@@ -37,10 +37,10 @@ def make_context(db_connection):
     the migration returns to it, so rows made after it would be undone."""
     sessions = []
 
-    def make(dry_run=False):
+    def make(dry_run=False, deadline=None):
         session = CommandSession(db_connection)
         sessions.append(session)
-        return MigrationContext(session, lambda: spatial_manager, dry_run=dry_run)
+        return MigrationContext(session, lambda: spatial_manager, dry_run=dry_run, deadline=deadline)
 
     spatial_manager = mock.MagicMock()
     yield make
@@ -101,6 +101,37 @@ def test_goes_on_after_a_failure_and_names_the_datasets_it_could_not_delete(db_s
     assert 'could not be deleted: ' + first_id in str(exc.value)
     assert _remaining(db_session, first_id, second_id) == [first_id]
     db_session.delete(db_session.get(Dataset, first_id))
+    db_session.commit()
+
+
+def test_fails_when_datasets_failed_and_none_was_deleted(db_session, make_context, mocker):
+    """Not a problem with single datasets (a bug, a database error): the migration fails, which fails the run."""
+    first = _dataset(db_session, 'First')
+    second = _dataset(db_session, 'Second')
+    first_id, second_id = str(first.id), str(second.id)
+    mocker.patch.object(migration, 'delete_dataset', side_effect=RuntimeError('database went away'))
+
+    with pytest.raises(MigrationError) as exc:
+        migration.run(make_context())
+
+    assert not isinstance(exc.value, MigrationIncomplete)
+    assert str(exc.value).startswith('None of the ')
+    assert first_id in str(exc.value) and second_id in str(exc.value)
+    assert _remaining(db_session, first_id, second_id) == [first_id, second_id]
+    for dataset_id in (first_id, second_id):
+        db_session.delete(db_session.get(Dataset, dataset_id))
+    db_session.commit()
+
+
+def test_stops_between_datasets_when_the_time_budget_is_spent(db_session, make_context):
+    orphan = _dataset(db_session, 'Left behind')
+
+    with pytest.raises(MigrationIncomplete) as exc:
+        migration.run(make_context(deadline=0))  # time.monotonic() is past it
+
+    assert 'stopped when the time budget was spent, with ' in str(exc.value)
+    assert _remaining(db_session, orphan.id) == [orphan.id]
+    db_session.delete(orphan)
     db_session.commit()
 
 

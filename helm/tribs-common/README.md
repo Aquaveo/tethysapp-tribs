@@ -44,10 +44,17 @@ Values it reads from the parent chart: `image`, `imagePullSecrets`, `resources`,
 ```yaml
 migrations:
   enabled: true                  # false: no Job
+  timeBudgetSeconds: 2700        # the run stops by itself, between datasets, after this long
   activeDeadlineSeconds: 3300    # the Job is ended after this long
   resources: {}                  # empty: the app's resources
 ```
 
 Helm waits for the Job, and its default `--timeout` is 5 minutes: give `helm upgrade` a longer one than
-`activeDeadlineSeconds`, e.g. `--timeout 60m`. A migration that fails as a whole fails the release (one whose
-datasets partly fail does not); the Job is kept for its log until the next release replaces it.
+`activeDeadlineSeconds`, e.g. `--timeout 60m`. Keep `timeBudgetSeconds` shorter than `activeDeadlineSeconds` by more
+than the slowest dataset takes: a run that reaches the budget stops between datasets and is recorded as incomplete,
+and the next release continues it, while a Job that reaches the deadline is ended part way through a dataset and
+fails the release. A migration that fails as a whole fails the release. One whose datasets partly fail, or that
+stopped at the budget, does not: the Job's log then ends with a line that starts "Passed with warnings", and
+`tribs migrate --list` shows what is left. A Job only passes or fails, so a deploy pipeline that should show the
+warning has to look for that line in the Job's log after `helm upgrade` (tethysapp-fhmb's Deploy to GKE job does,
+and ends as passed with warnings). The Job is kept for its log until the next release replaces it.

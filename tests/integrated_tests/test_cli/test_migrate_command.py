@@ -1,4 +1,5 @@
 """Tests for ``tribs migrate`` (tethysapp/tribs/cli/migrate_command.py) and the data migration runner."""
+import argparse
 import uuid
 from argparse import Namespace
 from types import SimpleNamespace
@@ -51,6 +52,7 @@ def migrate(migrations, **options):
         gs_public_url='https://tribs.example.com',
         list=False,
         dry_run=False,
+        time_budget=None,
     )
     return cmd.migrate(Namespace(**{**defaults, **options}), migrations=migrations)
 
@@ -323,7 +325,7 @@ def test_an_incomplete_migration_does_not_fail_the_run_and_is_retried_for_what_i
     assert record(db_session, last).status == 'applied'
     out = capsys.readouterr().out
     assert f'Data migration {migration_id} is incomplete: Regenerated 2 of 3 dataset(s); these failed: b.' in out
-    assert 'Ran 2 data migration(s); 1 of them incomplete' in out
+    assert 'Passed with warnings: 1 of the 2 data migration(s) that ran are incomplete' in out
 
     assert migrate([partial, last], list=True) == 0
     out = capsys.readouterr().out
@@ -336,3 +338,24 @@ def test_an_incomplete_migration_does_not_fail_the_run_and_is_retried_for_what_i
     assert calls == [(last.ID, False)]
     assert record(db_session, partial).status == 'applied'
     assert db_session.query(DataMigrationItem).filter_by(migration_id=migration_id).count() == 0
+
+
+@pytest.mark.parametrize('time_budget, has_deadline', [(None, False), (600, True)])
+def test_the_time_budget_gives_the_migrations_a_deadline(command, time_budget, has_deadline):
+    contexts = []
+    migration = SimpleNamespace(
+        ID=f'test_budget_{uuid.uuid4().hex[:8]}', DESCRIPTION='Looks at its context.', run=contexts.append
+    )
+
+    assert migrate([migration], time_budget=time_budget) == 0
+
+    assert (contexts[0].deadline is not None) == has_deadline
+    assert not contexts[0].out_of_time()
+
+
+def test_the_command_takes_a_time_budget():
+    subparsers = argparse.ArgumentParser().add_subparsers()
+    parser = cmd.add_migrate_parser(subparsers)
+
+    assert parser.parse_args(['db', 'gs']).time_budget is None
+    assert parser.parse_args(['db', 'gs', '--time-budget', '2700']).time_budget == 2700
