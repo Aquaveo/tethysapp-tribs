@@ -16,6 +16,11 @@ Takes a dict:
 {{- $v := .root.Values -}}
 {{- $m := $v.migrations | default dict -}}
 {{- if ne (toString $m.enabled) "false" }}
+{{- $deadline := int ($m.activeDeadlineSeconds | default 3300) -}}
+{{- $budget := int ($m.timeBudgetSeconds | default 2700) -}}
+{{- if ge $budget $deadline }}
+{{- fail (printf "migrations.timeBudgetSeconds (%d) must be less than migrations.activeDeadlineSeconds (%d), by more than the slowest dataset takes" $budget $deadline) }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -30,7 +35,7 @@ metadata:
 spec:
   # Not retried here: the migration that failed is recorded, and the next release retries it
   backoffLimit: 0
-  activeDeadlineSeconds: {{ $m.activeDeadlineSeconds | default 3300 }}
+  activeDeadlineSeconds: {{ $deadline }}
   template:
     metadata:
       labels:
@@ -57,7 +62,7 @@ spec:
               "postgresql://$APP_DB_USERNAME:$APP_DB_PASSWORD@$APP_DB_HOST:$APP_DB_PORT/tribs_primary_db"
               "$TETHYS_GS_PROTOCOL://$TETHYS_GS_USERNAME:$TETHYS_GS_PASSWORD@$TETHYS_GS_HOST:$TETHYS_GS_PORT/geoserver/rest/"
               --gs-public-url "$TETHYS_GS_PROTOCOL_PUB://$TETHYS_GS_HOST_PUB$PORT_SEPARATOR$TETHYS_GS_PORT_PUB"
-              --time-budget {{ $m.timeBudgetSeconds | default 2700 }}
+              --time-budget {{ $budget }}
           env:
             {{- include "tribs-common.dataServicesEnv" . | nindent 12 }}
           resources:

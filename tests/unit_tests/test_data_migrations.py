@@ -3,10 +3,12 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+import requests
 
 from tethysapp.tribs.cli import cli_helpers
 from tethysapp.tribs.data_migrations import MIGRATIONS
 from tethysapp.tribs.data_migrations import m2026_12_002_regenerate_viz as regenerate_viz
+from tethysapp.tribs.data_migrations import runner
 from tethysapp.tribs.data_migrations.runner import MigrationContext, MigrationError, MigrationIncomplete
 
 
@@ -43,9 +45,10 @@ def test_migration_ids_are_unique_and_in_order():
 class ProgressInMemoryContext(MigrationContext):
     """MigrationContext that keeps the items done in memory instead of the database."""
     def __init__(self, dry_run=False, deadline=None):
-        manager = mock.MagicMock()  # its GeoServer answers
+        manager = mock.MagicMock()
         super().__init__(mock.MagicMock(), lambda: manager, dry_run=dry_run, migration_id='test', deadline=deadline)
         self.done = set()
+        self.check_geoserver = mock.MagicMock()  # GeoServer answers, unless a test gives it a side effect
 
     def is_done(self, item_id):
         return item_id in self.done
@@ -122,7 +125,7 @@ def test_regenerate_viz_fails_when_no_dataset_has_ever_been_regenerated(mocker):
         regenerate_viz.run(_context())
 
     assert not isinstance(exc.value, MigrationIncomplete)
-    assert str(exc.value) == 'None of the 2 dataset(s) tried could be regenerated; they are in the Error status: a, b'
+    assert str(exc.value) == 'None of the 2 dataset(s) could be regenerated; they are in the Error status: a, b'
 
 
 def test_regenerate_viz_stays_incomplete_when_only_datasets_that_fail_are_left(mocker):
@@ -145,14 +148,60 @@ def test_regenerate_viz_fails_before_any_dataset_when_geoserver_cannot_be_used(m
     regenerate = mocker.patch.object(regenerate_viz, 'regenerate_dataset')
     context = _context()
     context.done.add('a')  # even on a retry, when an earlier run regenerated some
-    context.spatial_manager.gs_engine.validate.side_effect = ConnectionError('refused')
+    context.check_geoserver.side_effect = MigrationError('GeoServer cannot be used (refused)')
 
     with pytest.raises(MigrationError) as exc:
         regenerate_viz.run(context)
 
     assert not isinstance(exc.value, MigrationIncomplete)
-    assert str(exc.value) == 'GeoServer cannot be used (ConnectionError: refused)'
+    assert str(exc.value) == 'GeoServer cannot be used (refused)'
     regenerate.assert_not_called()
+
+
+def test_regenerate_viz_fails_when_geoserver_goes_away_part_way(mocker):
+    """After datasets fail in a row GeoServer is checked again, so an outage that began after the first dataset fails
+    the migration instead of putting every dataset left into the Error status and ending incomplete."""
+    mocker.patch.object(regenerate_viz, 'select_datasets', return_value=_datasets('a', 'b', 'c', 'd', 'e', 'f'))
+    regenerate = mocker.patch.object(
+        regenerate_viz, 'regenerate_dataset', side_effect=[None] + [RuntimeError('refused')] * 5
+    )
+    context = _context()
+    context.check_geoserver.side_effect = [None, MigrationError('GeoServer cannot be used (refused)')]
+
+    with pytest.raises(MigrationError) as exc:
+        regenerate_viz.run(context)
+
+    assert not isinstance(exc.value, MigrationIncomplete)
+    assert regenerate.call_count == 1 + regenerate_viz.RECHECK_AFTER  # e and f were not tried
+    assert context.done == {'a'}
+
+
+def test_regenerate_viz_goes_on_when_geoserver_still_answers_after_failures_in_a_row(mocker):
+    mocker.patch.object(regenerate_viz, 'select_datasets', return_value=_datasets('a', 'b', 'c', 'd', 'e'))
+    mocker.patch.object(regenerate_viz, 'regenerate_dataset', side_effect=[None] + [ValueError('bad')] * 3 + [None])
+    context = _context()
+
+    with pytest.raises(MigrationIncomplete) as exc:
+        regenerate_viz.run(context)
+
+    assert str(exc.value) == 'Regenerated 2 of 5 dataset(s); these failed and are in the Error status: b, c, d'
+    assert context.check_geoserver.call_count == 2
+
+
+def test_regenerate_viz_is_incomplete_when_the_budget_ends_after_only_failures(mocker):
+    """One bad dataset and then no time left says nothing about the datasets not tried: not a failure."""
+    mocker.patch.object(regenerate_viz, 'select_datasets', return_value=_datasets('a', 'b', 'c'))
+    mocker.patch.object(regenerate_viz, 'regenerate_dataset', side_effect=ValueError('bad'))
+    context = _context()
+    mocker.patch.object(context, 'out_of_time', side_effect=[False, True])
+
+    with pytest.raises(MigrationIncomplete) as exc:
+        regenerate_viz.run(context)
+
+    assert str(exc.value) == (
+        'Regenerated 0 of 3 dataset(s); stopped when the time budget was spent, with 2 left; these failed and are in '
+        'the Error status: a'
+    )
 
 
 def test_regenerate_viz_stops_between_datasets_when_the_time_budget_is_spent(mocker, capsys):
@@ -184,3 +233,60 @@ def test_regenerate_viz_with_no_time_left_is_incomplete_not_failed(mocker):
 
 def test_a_context_without_a_deadline_is_never_out_of_time():
     assert not MigrationContext(mock.MagicMock(), mock.MagicMock()).out_of_time()
+
+
+def _geoserver_context():
+    manager = mock.MagicMock()
+    manager.gs_engine.endpoint = 'http://geoserver:8080/geoserver/rest/'
+    manager.gs_engine.username, manager.gs_engine.password = 'admin', 'secret'
+    return MigrationContext(mock.MagicMock(), lambda: manager)
+
+
+def _answer(status_code):
+    return SimpleNamespace(status_code=status_code)
+
+
+def test_check_geoserver_passes_when_the_rest_api_answers(mocker):
+    get = mocker.patch.object(runner.requests, 'get', return_value=_answer(200))
+
+    _geoserver_context().check_geoserver()
+
+    get.assert_called_once_with(
+        'http://geoserver:8080/geoserver/rest/workspaces.json', auth=('admin', 'secret'), timeout=30
+    )
+
+
+def test_check_geoserver_waits_for_a_geoserver_that_is_starting(mocker):
+    get = mocker.patch.object(
+        runner.requests, 'get', side_effect=[requests.ConnectionError('refused'), _answer(503), _answer(200)]
+    )
+    sleep = mocker.patch.object(runner.time, 'sleep')
+
+    _geoserver_context().check_geoserver(wait_seconds=7)
+
+    assert get.call_count == 3
+    assert [call.args for call in sleep.call_args_list] == [(7, ), (7, )]
+
+
+def test_check_geoserver_fails_when_geoserver_never_answers(mocker):
+    get = mocker.patch.object(runner.requests, 'get', side_effect=requests.ConnectionError('refused'))
+    mocker.patch.object(runner.time, 'sleep')
+
+    with pytest.raises(MigrationError) as exc:
+        _geoserver_context().check_geoserver(attempts=3)
+
+    assert not isinstance(exc.value, MigrationIncomplete)
+    assert str(exc.value) == 'GeoServer cannot be used (ConnectionError: refused)'
+    assert get.call_count == 3
+
+
+def test_check_geoserver_does_not_wait_when_the_credentials_are_refused(mocker):
+    get = mocker.patch.object(runner.requests, 'get', return_value=_answer(401))
+    sleep = mocker.patch.object(runner.time, 'sleep')
+
+    with pytest.raises(MigrationError) as exc:
+        _geoserver_context().check_geoserver()
+
+    assert str(exc.value) == 'GeoServer cannot be used (the username and password were refused)'
+    get.assert_called_once()
+    sleep.assert_not_called()

@@ -85,7 +85,7 @@ def migrate(arguments, migrations=None):
 
     Returns:
         int: 0 when nothing failed (including when there was nothing to do, and when migrations are incomplete: the
-            last line then starts "Passed with warnings"), 1 otherwise.
+            last line then says "Passed with warnings"), 1 otherwise.
     """
     migrations = data_migrations.MIGRATIONS if migrations is None else migrations
     # From here, not from the first migration: whatever ends the run counts from the start of the command

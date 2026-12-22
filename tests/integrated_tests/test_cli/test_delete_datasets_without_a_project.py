@@ -1,5 +1,6 @@
 """Tests for the data migration that deletes datasets without a project
 (tethysapp/tribs/data_migrations/m2026_12_001_delete_datasets_without_a_project.py)."""
+import re
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
@@ -32,7 +33,7 @@ def _dataset(db_session, name, project=None, with_file_collection=False, date_cr
 
 
 @pytest.fixture
-def make_context(db_connection):
+def make_context(db_connection, mocker):
     """The migration's context. Make it after the test's datasets: its session starts a savepoint, and a rollback in
     the migration returns to it, so rows made after it would be undone."""
     sessions = []
@@ -43,6 +44,7 @@ def make_context(db_connection):
         return MigrationContext(session, lambda: spatial_manager, dry_run=dry_run, deadline=deadline)
 
     spatial_manager = mock.MagicMock()
+    mocker.patch.object(MigrationContext, 'check_geoserver')  # GeoServer answers, unless a test gives it a side effect
     yield make
     for session in sessions:
         session.close()
@@ -123,14 +125,58 @@ def test_fails_when_datasets_failed_and_none_was_deleted(db_session, make_contex
     db_session.commit()
 
 
-def test_stops_between_datasets_when_the_time_budget_is_spent(db_session, make_context):
-    orphan = _dataset(db_session, 'Left behind')
+def test_stops_between_datasets_when_the_time_budget_is_spent(db_session, make_context, mocker):
+    first = _dataset(db_session, 'First')
+    second = _dataset(db_session, 'Second')
+    first_id, second_id = first.id, second.id
+    context = make_context()
+    mocker.patch.object(context, 'out_of_time', side_effect=[False] + [True] * 100)
 
     with pytest.raises(MigrationIncomplete) as exc:
-        migration.run(make_context(deadline=0))  # time.monotonic() is past it
+        migration.run(context)
 
-    assert 'stopped when the time budget was spent, with ' in str(exc.value)
+    assert re.fullmatch(
+        r'Deleted 1 of \d+ dataset\(s\) without a project; stopped when the time budget was spent, with \d+ left',
+        str(exc.value)
+    )
+    left = _remaining(db_session, first_id, second_id)
+    assert len(left) == 1
+    db_session.delete(db_session.get(Dataset, left[0]))
+    db_session.commit()
+
+
+def test_is_incomplete_when_the_budget_ends_after_only_failures(db_session, make_context, mocker):
+    """One dataset that cannot be deleted and then no time left says nothing about the ones not tried."""
+    first = _dataset(db_session, 'First')
+    second = _dataset(db_session, 'Second')
+    first_id, second_id = first.id, second.id
+    mocker.patch.object(migration, 'delete_dataset', side_effect=RuntimeError('database went away'))
+    context = make_context()
+    mocker.patch.object(context, 'out_of_time', side_effect=[False] + [True] * 100)
+
+    with pytest.raises(MigrationIncomplete) as exc:
+        migration.run(context)
+
+    assert str(exc.value).startswith('Deleted 0 of ')
+    assert _remaining(db_session, first_id, second_id) == [first_id, second_id]
+    for dataset_id in (first_id, second_id):
+        db_session.delete(db_session.get(Dataset, dataset_id))
+    db_session.commit()
+
+
+def test_deletes_nothing_when_geoserver_cannot_be_used(db_session, make_context):
+    """A layer that cannot be removed does not stop a delete, so during an outage every dataset would be deleted and
+    its layer left behind: the migration fails before the first dataset instead."""
+    orphan = _dataset(db_session, 'Left behind')
+    context = make_context()
+    context.check_geoserver.side_effect = MigrationError('GeoServer cannot be used (refused)')
+
+    with pytest.raises(MigrationError) as exc:
+        migration.run(context)
+
+    assert not isinstance(exc.value, MigrationIncomplete)
     assert _remaining(db_session, orphan.id) == [orphan.id]
+    context.spatial_manager.delete_layer_for_dataset.assert_not_called()
     db_session.delete(orphan)
     db_session.commit()
 

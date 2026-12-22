@@ -34,6 +34,7 @@ import time
 from datetime import datetime, timezone
 from typing import NamedTuple
 
+import requests
 from sqlalchemy import Column, DateTime, String, Text, create_engine, delete, inspect, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine, make_url
@@ -112,16 +113,31 @@ class MigrationContext:
             self._spatial_manager = self._make_spatial_manager()
         return self._spatial_manager
 
-    def check_geoserver(self):
-        """Raise MigrationError unless GeoServer answers with the credentials given.
+    def check_geoserver(self, attempts=6, wait_seconds=10, timeout=30):
+        """Raise MigrationError unless GeoServer's REST API answers with the credentials given.
 
-        For a migration whose every item needs GeoServer: checked once before the items, an outage fails the
-        migration instead of failing each item in turn.
+        For a migration whose items need GeoServer: checked before the items, an outage fails the migration instead
+        of failing (or, for a delete, half doing) each item in turn. GeoServer may be restarting with the release:
+        a request that gets no answer, or a server error, is tried ``attempts`` times, ``wait_seconds`` apart.
         """
-        try:
-            self.spatial_manager.gs_engine.validate()
-        except Exception as e:
-            raise MigrationError(f'GeoServer cannot be used ({type(e).__name__}: {e})') from e
+        engine = self.spatial_manager.gs_engine
+        url = engine.endpoint.rstrip('/') + '/workspaces.json'
+        for attempt in range(1, attempts + 1):
+            try:
+                status = requests.get(url, auth=(engine.username, engine.password), timeout=timeout).status_code
+                problem = None if status == 200 else f'answered {status}'
+            except requests.RequestException as e:
+                status, problem = None, f'{type(e).__name__}: {e}'
+            if problem is None:
+                return
+            if status is not None and status < 500:  # wrong credentials or url: waiting does not help
+                break
+            if attempt < attempts:
+                log.warning(f'GeoServer is not answering yet (attempt {attempt} of {attempts}): {problem}')
+                time.sleep(wait_seconds)
+        if status == 401:
+            problem = 'the username and password were refused'
+        raise MigrationError(f'GeoServer cannot be used ({problem})')
 
     @staticmethod
     def report(message):

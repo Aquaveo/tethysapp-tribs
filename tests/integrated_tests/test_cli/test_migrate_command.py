@@ -325,7 +325,8 @@ def test_an_incomplete_migration_does_not_fail_the_run_and_is_retried_for_what_i
     assert record(db_session, last).status == 'applied'
     out = capsys.readouterr().out
     assert f'Data migration {migration_id} is incomplete: Regenerated 2 of 3 dataset(s); these failed: b.' in out
-    assert 'Passed with warnings: 1 of the 2 data migration(s) that ran are incomplete' in out
+    # The last line, which deploy pipelines look for in the migrate Job's log
+    assert 'Passed with warnings: 1 of the 2 data migration(s) that ran are incomplete' in out.splitlines()[-1]
 
     assert migrate([partial, last], list=True) == 0
     out = capsys.readouterr().out
@@ -359,3 +360,15 @@ def test_the_command_takes_a_time_budget():
 
     assert parser.parse_args(['db', 'gs']).time_budget is None
     assert parser.parse_args(['db', 'gs', '--time-budget', '2700']).time_budget == 2700
+
+
+def test_a_failure_after_an_incomplete_migration_fails_the_run_without_passing_with_warnings(command, capsys):
+    calls = []
+    partial = fake_migration(calls, 'partial', effect=MigrationIncomplete('Regenerated 1 of 2 dataset(s)'))
+    broken = fake_migration(calls, 'broken', effect=MigrationError('GeoServer cannot be used'))
+
+    assert migrate([partial, broken]) == 1
+
+    out = capsys.readouterr().out
+    assert f'Data migration {broken.ID} failed: GeoServer cannot be used' in out
+    assert 'Passed with warnings' not in out

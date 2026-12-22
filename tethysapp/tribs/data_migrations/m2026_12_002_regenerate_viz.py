@@ -9,7 +9,8 @@ from, were deleted by the migration before this one.
 
 Each dataset regenerated is recorded, so the next run regenerates only the datasets that are left (the failed ones
 included). Running it again is safe. It stops between datasets when the run's time budget is spent, to be continued by
-the next run. It fails, instead of ending incomplete, when GeoServer cannot be used or no dataset has ever been
+the next run. It fails, instead of ending incomplete, when GeoServer cannot be used (checked before the first dataset
+and again whenever ``RECHECK_AFTER`` datasets in a row fail) or when every dataset was tried and none has ever been
 regenerated: neither is a problem with single datasets.
 """
 import time
@@ -20,6 +21,9 @@ from tethysapp.tribs.data_migrations.runner import MigrationError, MigrationInco
 
 ID = '2026_12_002_regenerate_viz'
 DESCRIPTION = 'Regenerate the visualization of every dataset that has one.'
+
+# Datasets failing in a row before GeoServer is checked again
+RECHECK_AFTER = 3
 
 
 def run(context):
@@ -39,7 +43,7 @@ def run(context):
     if todo:
         context.check_geoserver()
 
-    failures, left = [], 0
+    failures, left, failed_in_a_row = [], 0, 0
     for position, (dataset_id, dataset) in enumerate(todo):
         if context.out_of_time():
             left = len(todo) - position
@@ -52,14 +56,18 @@ def run(context):
             session.rollback()
             failures.append(dataset_id)
             context.report(f'{dataset_id} failed: {e}')
+            failed_in_a_row += 1
+            if failed_in_a_row == RECHECK_AFTER:
+                context.check_geoserver()  # an outage that began after the first check fails the migration
         else:
+            failed_in_a_row = 0
             context.mark_done(dataset_id)
             context.report(f'{dataset_id} regenerated in {time.monotonic() - started:.0f} s')
 
     done = len(datasets) - len(failures) - left
-    if failures and done == 0:
+    if failures and done == 0 and not left:
         raise MigrationError(
-            f'None of the {len(failures)} dataset(s) tried could be regenerated; they are in the Error status: ' +
+            f'None of the {len(failures)} dataset(s) could be regenerated; they are in the Error status: ' +
             ', '.join(failures)
         )
     if failures or left:

@@ -10,9 +10,12 @@ copies in its files, which can take minutes. Only datasets older than ``MIN_AGE`
 while the migration runs (it runs while the app and its jobs are up) is left alone.
 
 Running it again deletes whatever datasets without a project are left: safe. It stops between datasets when the
-run's time budget is spent. It fails, instead of ending incomplete, when datasets failed and none was deleted: a
-dataset that cannot be deleted is a bug or a database problem (a GeoServer layer that cannot be removed does not stop
-a delete), and with nothing deleted there is no sign it is about single datasets.
+run's time budget is spent. It fails, instead of ending incomplete:
+
+- when GeoServer cannot be used, checked before the first dataset: a layer that cannot be removed does not stop a
+  delete, so during an outage every dataset would be deleted and its layer left behind with nothing to find it by;
+- when every dataset was tried, some failed and none was deleted: a dataset that cannot be deleted is a bug or a
+  database problem, and with nothing deleted there is no sign it is about single datasets.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -39,7 +42,9 @@ def run(context):
             context.report(f'would delete {dataset.id}  {dataset.name}')
         return ''
 
-    spatial_manager = context.spatial_manager  # made here: failing to make it is not a dataset's failure
+    if datasets:
+        context.check_geoserver()
+    spatial_manager = context.spatial_manager
     deleted, failures, left = [], [], 0
     for position, dataset in enumerate(datasets):
         if context.out_of_time():
@@ -58,9 +63,9 @@ def run(context):
             deleted.append(dataset_id)
             context.report(f'deleted {dataset_id}  {name}')
 
-    if failures and not deleted:
+    if failures and not deleted and not left:
         raise MigrationError(
-            f'None of the {len(failures)} dataset(s) without a project that were tried could be deleted: ' +
+            f'None of the {len(failures)} dataset(s) without a project could be deleted: ' +
             ', '.join(failures)
         )
     if failures or left:
