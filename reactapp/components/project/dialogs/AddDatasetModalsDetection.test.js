@@ -17,6 +17,7 @@ const SHAPEFILE = () => [file("payson.shp"), file("payson.shx"), file("payson.db
 const MESH = () => ["nodes", "edges", "tri", "z"].map((extension) => file(`salas.${extension}`));
 const DETECTED_PRJ = "Detected from file (payson.prj)";
 const SUGGESTED = "Suggested: most used in this project. Not read from the file.";
+const DETECTED_TYPE = "Detected from the files";
 
 beforeEach(() => {
   backend.resolve_srs.mockImplementation(async (wkt) => (wkt === PRJ ? 26912 : null));
@@ -62,6 +63,7 @@ describe.each([
     await chooseFiles(files());
 
     await waitFor(() => expect(screen.getByLabelText(typeLabel)).toHaveValue(type));
+    expect(screen.getByTestId("type-source")).toHaveTextContent(DETECTED_TYPE);
     expect(await screen.findByTestId("srs-source")).toHaveTextContent(hint);
   });
 });
@@ -85,7 +87,20 @@ it("fills in the type of tabular files, without a spatial reference", async () =
   await chooseFiles([file("soils.sdt")]);
 
   await waitFor(() => expect(screen.getByLabelText("Select Tabular Dataset Type")).toHaveValue("TRIBS_TABLE_SOIL"));
+  expect(screen.getByTestId("type-source")).toHaveTextContent(DETECTED_TYPE);
   expect(backend.resolve_srs).not.toHaveBeenCalled();
+});
+
+it("says a detected type in dark goldenrod, and drops the hint when the user picks another", async () => {
+  const user = userEvent.setup();
+  renderModal(AddGISModal);
+  await chooseFiles(SHAPEFILE());
+  const hint = await screen.findByTestId("type-source");
+  expect(hint).toHaveStyle({ color: "#946200" });
+
+  await user.selectOptions(screen.getByLabelText("Select GIS Type"), "TRIBS_METIS");
+
+  expect(screen.queryByTestId("type-source")).toBeNull();
 });
 
 it("keeps the type a Model Control + button asked for", async () => {
@@ -95,6 +110,7 @@ it("keeps the type a Model Control + button asked for", async () => {
 
   await screen.findByText(DETECTED_PRJ);
   expect(screen.getByLabelText("Select GIS Type")).toHaveValue("TRIBS_METIS");
+  expect(screen.queryByTestId("type-source")).toBeNull();
 });
 
 it("keeps the type the user picked before choosing files", async () => {
@@ -106,6 +122,7 @@ it("keeps the type the user picked before choosing files", async () => {
 
   await screen.findByText(DETECTED_PRJ);
   expect(screen.getByLabelText("Select GIS Type")).toHaveValue("TRIBS_METIS");
+  expect(screen.queryByTestId("type-source")).toBeNull();
 });
 
 describe("a detected spatial reference", () => {
