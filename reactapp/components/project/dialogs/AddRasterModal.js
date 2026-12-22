@@ -6,7 +6,7 @@ import FormModal from "components/dialogs/FormModal";
 import { DATASET_GROUPS, DATASET_TYPE_MAPS, DATASET_TYPE_TO_NORMALIZED_STRING } from "constants/projectConstants";
 import SrsField from "../forms/SrsField";
 import useDatasetFileDetection from "hooks/useDatasetFileDetection";
-import DetectionHint from "components/project/forms/DetectionHint";
+import DetectionHint from "../forms/DetectionHint";
 import removeZipExtension from "lib/removeZipExt";
 
 // The types this dialog offers
@@ -120,6 +120,7 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType, suggeste
             <Form.Control
               as="select"
               value={rasterType}
+              aria-describedby={detection.typeSource === "detected" ? "select-raster-type-control-source" : undefined}
               onChange={handleRasterTypeChange}
               required
               isInvalid={formValidated && !rasterType}
@@ -135,7 +136,7 @@ const AddRasterModal = ({ onSubmit, onClose, show = false, defaultType, suggeste
               </Form.Control.Feedback>
             )}
             {detection.typeSource === "detected" && (
-              <DetectionHint testId="type-source">Detected from the files</DetectionHint>
+              <DetectionHint testId="type-source" id="select-raster-type-control-source">Detected from the files</DetectionHint>
             )}
           </Form.Group>
           <SrsField

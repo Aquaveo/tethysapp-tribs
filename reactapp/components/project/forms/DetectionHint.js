@@ -7,13 +7,15 @@ const HINT_STYLE = { color: "#946200", fontWeight: 500 };
 /**
  * The line under an add-dataset dialog's field saying where a value the user did not pick came from.
  */
-function DetectionHint({ children, testId }) {
-  return <Form.Text style={HINT_STYLE} data-testid={testId}>{children}</Form.Text>;
+function DetectionHint({ children, testId, id }) {
+  return <Form.Text id={id} style={HINT_STYLE} data-testid={testId}>{children}</Form.Text>;
 }
 
 DetectionHint.propTypes = {
   children: PropTypes.node.isRequired,
   testId: PropTypes.string.isRequired,
+  // For the field's aria-describedby, so a screen reader reads the hint with the field
+  id: PropTypes.string,
 };
 
 export default DetectionHint;
