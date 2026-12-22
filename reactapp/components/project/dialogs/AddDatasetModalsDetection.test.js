@@ -97,9 +97,31 @@ it("says a detected type in dark goldenrod, and drops the hint when the user pic
   await chooseFiles(SHAPEFILE());
   const hint = await screen.findByTestId("type-source");
   expect(hint).toHaveStyle({ color: "#946200" });
+  expect(screen.getByLabelText("Select GIS Type")).toHaveAccessibleDescription(DETECTED_TYPE);
 
   await user.selectOptions(screen.getByLabelText("Select GIS Type"), "TRIBS_METIS");
 
+  expect(screen.queryByTestId("type-source")).toBeNull();
+});
+
+it("drops the type hint when the user goes back to no type", async () => {
+  const user = userEvent.setup();
+  renderModal(AddGISModal);
+  await chooseFiles(SHAPEFILE());
+  await screen.findByTestId("type-source");
+
+  await user.selectOptions(screen.getByLabelText("Select GIS Type"), "");
+
+  expect(screen.queryByTestId("type-source")).toBeNull();
+});
+
+it("says nothing under a requested type the files agree with", async () => {
+  renderModal(AddGISModal, { defaultType: "FEATURES_SHAPEFILE" });
+
+  await chooseFiles(SHAPEFILE());
+
+  await screen.findByText(DETECTED_PRJ);
+  expect(screen.getByLabelText("Select GIS Type")).toHaveValue("FEATURES_SHAPEFILE");
   expect(screen.queryByTestId("type-source")).toBeNull();
 });
 
