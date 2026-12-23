@@ -1,0 +1,5 @@
+apiVersion: v2
+name: tribs-common
+description: 'Templates shared by the tRIBS app charts: the data services environment and the data migration Job.'
+type: library
+version: 0.1.0

@@ -184,12 +184,18 @@ def delete_dataset(session, spatial_manager, dataset, force=False):
         log.exception(f'Failed to remove visualization for dataset with ID: "{dataset.id}". {e}')
         print_warning(f'  Could not remove the visualization of {dataset.id} ({e}); deleting anyway.')
 
-    try:
-        dataset.file_collection_client.delete()
-    except AttributeError as e:
-        if "'NoneType' object has no attribute 'id'" not in str(e):
-            raise
-        print_warning(f'  File collection of {dataset.id} was already deleted.')
+    if dataset.project is None:
+        # Its project, and the file database with the files, were deleted before it: only the file collection's
+        # row is left (a file collection client needs the project)
+        if dataset.file_collection is not None:
+            session.delete(dataset.file_collection)
+    else:
+        try:
+            dataset.file_collection_client.delete()
+        except AttributeError as e:
+            if "'NoneType' object has no attribute 'id'" not in str(e):
+                raise
+            print_warning(f'  File collection of {dataset.id} was already deleted.')
 
     unlink_references(dataset, force=force)
     session.delete(dataset)

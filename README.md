@@ -269,16 +269,57 @@ The webpack dev server is configured to proxy the Tethys development server (see
     npm start
     ```
 
+## Data Migrations
+
+Some releases change how stored data is written or generated (visualization files, dataset attributes, database
+contents). A data migration brings existing data up to date with such a release. Each one runs once per deployment
+and is recorded in the `tribs_data_migrations` table of the primary database. The Helm charts run the pending ones
+after every install or upgrade, in a migrate Job: `helm/tribs` here and the tethysapp-fhmb chart share it from the
+`helm/tribs-common` library chart (see its README; give `helm upgrade` a `--timeout` of an hour). Elsewhere, run
+them after deploying the code:
+
+```bash
+tribs migrate "postgresql://tethys_super:***@localhost:5435/tribs_primary_db" \
+    "http://admin:geoserver@localhost:8181/geoserver/rest/" --gs-public-url "http://localhost:8181" --list
+tribs migrate <primary_db> <gsurl> --gs-public-url <public url> --dry-run   # then without --dry-run
+```
+
+In the docker-compose stack (`docker/` in tethysapp-fhmb), run it in the web container:
+
+```bash
+docker compose exec web bash -c 'micromamba run -n $CONDA_ENV_NAME tribs migrate \
+    postgresql://$APP_DB_USERNAME:$APP_DB_PASSWORD@$APP_DB_HOST:$APP_DB_PORT/tribs_primary_db \
+    http://$TETHYS_GS_USERNAME:$TETHYS_GS_PASSWORD@$TETHYS_GS_HOST:$TETHYS_GS_PORT/geoserver/rest/ \
+    --gs-public-url $TETHYS_GS_PROTOCOL_PUB://$TETHYS_GS_HOST_PUB$PORT_SEPARATOR$TETHYS_GS_PORT_PUB'
+```
+
+- `--gs-public-url` is the GeoServer url the browser reaches, as given to `tethys services create spatial -p`.
+  Migrations that make visualizations point WMS layers and legends at it.
+- Migrations run in order. When some of a migration's datasets fail (a visualization that cannot be regenerated, a
+  dataset that cannot be deleted), the migration is recorded as `incomplete`, naming them (shown by `--list`). The
+  command warns and goes on, and exits with status 0, so a deploy does not fail. Its last line then says "Passed with
+  warnings". The next run tries just those datasets again.
+- `--time-budget SECONDS` makes the run stop by itself, between datasets, that long after it started. The migration
+  in progress is recorded as `incomplete` and the next run continues it. The migrate Job uses it
+  (`migrations.timeBudgetSeconds`) to stop before the Job's deadline ends it part way through a dataset.
+- A migration that fails as a whole is recorded with its reason and stops the run with exit status 1, which fails a
+  deploy: the database or GeoServer cannot be reached, a bug, or every dataset was tried and none has ever succeeded. The
+  next run tries it again, so every migration is safe to run more than once.
+- A new primary database starts with every migration recorded as applied: it has no old data to migrate.
+- To add one, see `tethysapp/tribs/data_migrations/__init__.py`, and list it in the release notes.
+
 ## Regenerating Visualizations
 
 A dataset's visualization (glTF meshes and legends, GeoServer layers, CZML) and the `viz` metadata the frontend reads
 are built once, when the dataset is created. After a change to that pipeline, rebuild existing datasets with the
 `tribs regenerate-viz` command (installed with the app package, like `tribs init`). It takes the primary database
-and GeoServer REST urls that `tribs init` takes:
+and GeoServer REST urls that `tribs init` takes, and `--gs-public-url`, the GeoServer url the browser reaches (as
+given to `tethys services create spatial -p`); without it, regenerated WMS layers point at the GeoServer REST url,
+which a browser usually cannot reach:
 
 ```bash
 tribs regenerate-viz "postgresql://tethys_super:***@localhost:5435/tribs_primary_db" \
-    "http://admin:geoserver@localhost:8181/geoserver/rest/" --dry-run
+    "http://admin:geoserver@localhost:8181/geoserver/rest/" --gs-public-url "http://localhost:8181" --dry-run
 tribs regenerate-viz <primary_db> <gsurl> --dataset-type TRIBS_TIN --dataset-type TRIBS_OUT_TIME_INTEGRATED
 tribs regenerate-viz <primary_db> <gsurl> --project-id <project id>
 tribs regenerate-viz <primary_db> <gsurl> --dataset-id <dataset id>

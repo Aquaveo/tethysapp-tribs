@@ -59,8 +59,7 @@ spec:
               value: {{ .Values.tethys.settings.media_root | quote }}
             - name: CESIUM_API_KEY
               value: {{ .Values.tethys.app.cesium_api_key | quote }}
-            - name: FDB_ROOT_DIR
-              value: {{ .Values.tethys.app.condor_fdb_root.mountPath | quote }}
+            {{- include "tribs-common.dataServicesEnv" (dict "root" . "public" .Values.ingress) | nindent 12 }}
             - name: CONDOR_FDB_ROOT_DIR
               value: {{ .Values.condor.worker.condor_fdb_root.mountPath | quote }}
             - name: ALLOWED_HOSTS
@@ -89,34 +88,6 @@ spec:
               value: {{ .Values.tethys.super_user.email | quote }}
             - name: PORTAL_SUPERUSER_PASSWORD
               value: {{ .Values.tethys.super_user.password | quote }}
-            - name: APP_DB_HOST
-              value: {{ .Values.postgis.fullnameOverride | quote }}
-            - name: APP_DB_PORT
-              value: "5432"
-            - name: APP_DB_USERNAME
-              value: {{ .Values.tethys.database.tethys_db_superuser | quote }}
-            - name: APP_DB_PASSWORD
-              value: {{ .Values.tethys.database.tethys_db_superuser_pass | quote }}
-            - name: TETHYS_GS_USERNAME
-              value: {{ .Values.geoserver.env.GEOSERVER_ADMIN_USERNAME.value | quote }}
-            - name: TETHYS_GS_PASSWORD
-              value: {{ .Values.geoserver.env.GEOSERVER_ADMIN_PASSWORD.value | quote }}
-            - name: TETHYS_GS_PROTOCOL
-              value: 'http'
-            - name: TETHYS_GS_HOST
-              value: {{ index .Values "geoserver" "geoservercloud" "geoserver" "services" "gateway" "service" "name" }}
-            - name: TETHYS_GS_PORT
-              value: {{ index .Values "geoserver" "geoservercloud" "geoserver" "services" "gateway" "service" "ports" 0 "port" | quote }}
-            - name: TETHYS_GS_HOST_PUB
-              value: {{ (index .Values.ingress.hosts 0).host | quote }}
-            - name: TETHYS_GS_PORT_PUB
-              value: {{ if ne (index .Values.ingress.hosts 0).host "localhost" }}""{{ else }}{{ index .Values "geoserver" "geoservercloud" "geoserver" "services" "gateway" "service" "ports" 0 "port" | quote }}{{ end }}
-            - name: PORT_SEPARATOR
-              value: {{ if ne (index .Values.ingress.hosts 0).host "localhost" }}""{{ else }}":"{{ end }}
-            - name: TETHYS_GS_PROTOCOL_PUB
-              value: "http{{ if $.Values.ingress.tls }}s{{ end }}"
-            - name: GEOSERVER_CLUSTER_PORTS
-              value: "[{{ index .Values "geoserver" "geoservercloud" "geoserver" "services" "gateway" "service" "ports" 0 "port" }}]"
             - name: TETHYS_CLUSTER_IP
               value: {{ .Values.condor.scheduler.name | quote }}
             - name: TETHYS_CLUSTER_USERNAME

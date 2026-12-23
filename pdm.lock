@@ -5,7 +5,7 @@
 groups = ["default", "lint", "test"]
 strategy = []
 lock_version = "4.5.1"
-content_hash = "sha256:4c0564e82b3619a805a9cb73a87ac83247d0bc035ccda61a609a83412a1cb55b"
+content_hash = "sha256:941d7701ff46f1e7a1d086bfe2eb35c0d772f84de159dd71b479dcabb3f098b3"
 
 [[metadata.targets]]
 requires_python = ">=3.13"
@@ -4291,11 +4291,11 @@ files = [
 
 [[package]]
 name = "tribs-adapter"
-version = "0.3.14"
+version = "0.3.15"
 requires_python = ">=3.13"
 git = "https://github.com/Aquaveo/tribs-adapter.git"
-ref = "v0.3.14"
-revision = "e080e8f9a6c96ecabeb80022243f2be79d071a4a"
+ref = "v0.3.15"
+revision = "f804412e17a6e55d674780797dd7a2e42c6b65ec"
 summary = "Adapts tRIBS hydrolgic modeling data and workflows for Python applications."
 dependencies = [
     "StrEnum>=0.4.15",

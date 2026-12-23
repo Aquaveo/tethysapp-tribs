@@ -1,0 +1,2 @@
+{{- /* The data migration Job: see helm/tribs-common */ -}}
+{{ include "tribs-common.migrateJob" (dict "root" . "public" .Values.ingress "fullname" (include "tribs.fullname" .) "labels" (include "tribs.labels" .)) }}

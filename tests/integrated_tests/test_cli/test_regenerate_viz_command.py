@@ -4,13 +4,14 @@ from argparse import Namespace
 from unittest import mock
 
 import pytest
-from sqlalchemy import event, text
-from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from tethysapp.tribs.cli import regenerate_viz_command as cmd
 from tribs_adapter.common.dataset_types import DatasetTypes
 from tribs_adapter.resources import Dataset
 from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
+
+from tests.integrated_tests.test_cli.command_session import CommandSession
 
 MISSING_ID = '00000000-0000-0000-0000-000000000000'
 
@@ -72,38 +73,14 @@ def second_viz_dataset(db_session):
     db_session.commit()
 
 
-class CommandSession(Session):
-    """A session for the command whose commits and rollbacks end at a savepoint.
-
-    The test sessions share one connection inside an outer transaction, and a session on such a connection commits
-    or rolls back whatever transaction is innermost. Without a savepoint of its own for every transaction, a
-    rollback in the command after one of its commits would undo the rows the fixtures created, which a rollback
-    never does in production. See "Joining a Session into an External Transaction" in the SQLAlchemy docs.
-    """
-    def __init__(self, connection):
-        super().__init__(connection)
-        self._connection = connection
-        self._closing = False
-        self._savepoint = connection.begin_nested()
-        event.listen(self, 'after_transaction_end', self._restart_savepoint)
-
-    def _restart_savepoint(self, _session, _transaction):
-        if not self._closing and not self._savepoint.is_active:
-            self._savepoint = self._connection.begin_nested()
-
-    def close(self):
-        self._closing = True
-        super().close()
-        if self._savepoint.is_active:
-            self._savepoint.commit()
-
-
 @pytest.fixture
 def mock_services(db_connection, mocker):
     """Point the command at the test database (its own session, which it closes) and a mocked GeoServer."""
     mocker.patch.object(cmd, 'make_session', side_effect=lambda primary_db: CommandSession(db_connection))
     mocker.patch.object(
-        cmd, 'make_spatial_manager', side_effect=lambda gsurl: TribsSpatialManager(geoserver_engine=mock.MagicMock())
+        cmd,
+        'make_spatial_manager',
+        side_effect=lambda gsurl, public_url=None: TribsSpatialManager(geoserver_engine=mock.MagicMock())
     )
     mocker.patch.object(TribsSpatialManager, 'get_extent_for_dataset', return_value=[-107.0, 38.0, -106.0, 39.0])
 
@@ -116,6 +93,7 @@ def run(capsys, **options):
         dataset_ids=[],
         project_id=None,
         dry_run=False,
+        gs_public_url=None,
     )
     arguments = Namespace(**{**defaults, **options})
     status = cmd.regenerate_viz(arguments)

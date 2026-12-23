@@ -9,6 +9,7 @@
 import argparse
 from tethysapp.tribs.cli.delete_datasets_command import add_delete_datasets_parser
 from tethysapp.tribs.cli.init_command import init_tribs
+from tethysapp.tribs.cli.migrate_command import add_migrate_parser
 from tethysapp.tribs.cli.regenerate_viz_command import add_regenerate_viz_parser
 from tethysapp.tribs.cli.rename_datasets_command import add_rename_datasets_parser
 
@@ -43,6 +44,9 @@ def tribs_command():
 
     # rename-datasets command -----------------------------------------------------------------------------------------#
     add_rename_datasets_parser(subparsers)
+
+    # migrate command -------------------------------------------------------------------------------------------------#
+    add_migrate_parser(subparsers)
 
     # Parse commandline arguments and call command --------------------------------------------------------------------#
     args = parser.parse_args()
