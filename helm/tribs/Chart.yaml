@@ -2,7 +2,7 @@ apiVersion: v2
 name: tribs
 description: 'A Tethys app for building tRIBS models for SRP studies.'
 type: application
-version: 0.4.0
+version: 0.4.1
 appVersion: '0.0.1'
 dependencies:
 - name: 'tribs-common'
