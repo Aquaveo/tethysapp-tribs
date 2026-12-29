@@ -1,5 +1,5 @@
 // This is to give a little bit of extra info about each parameter
-export const STARTDATE = "Date of start of simulation. Leave it blank to start with the rain and weather data (GAUGESTATIONS and HYDROMETSTATIONS)."
+export const STARTDATE = "Date of start of simulation. When it is blank, the run starts at the start of the rain and weather data (GAUGESTATIONS and HYDROMETSTATIONS)."
 export const RUNTIME = "Total number of hours in run. Must be shorter than or equal to the duration of GAUGESTATIONS and HYDROMETSTATIONS datasets."
 export const TIMESTEP = "Unsaturated zone time step"
 export const GWSTEP = "Saturated zone time step"

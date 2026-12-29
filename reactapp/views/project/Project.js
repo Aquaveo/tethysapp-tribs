@@ -59,7 +59,8 @@ import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import { FRAME_OBJECT, HOME, USA_EXTENT } from "constants/GraphicsWindowConstants";
 
 // A scenario's STARTDATE is null when its control file leaves it blank: the run then starts with the rain and
-// weather data. new Date(null) would make that 1970-01-01.
+// weather data. new Date(null) would make that 1970-01-01, and Model Control would save it. Realizations still
+// use new Date(): the plots need a start date for their time axis.
 const optionalDate = (value) => (value ? new Date(value) : null);
 
 const Project = ({ project, setProject }) => {
