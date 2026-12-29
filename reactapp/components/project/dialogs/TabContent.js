@@ -144,6 +144,7 @@ export function TabContent(
           name={name}
           tooltip={ToolTipConstants[nestedKeyName]}
           readOnly={readOnlyInput}
+          isClearable={!readOnlyInput}
         />
       );
     } else if (valueType === "object" && nestedValue !== null) {

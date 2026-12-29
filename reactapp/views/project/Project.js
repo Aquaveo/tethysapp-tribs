@@ -58,6 +58,10 @@ import * as ProjectConstants from "constants/projectConstants";
 import { timeseriesRequestFailed } from "lib/timeseriesFailures";
 import { FRAME_OBJECT, HOME, USA_EXTENT } from "constants/GraphicsWindowConstants";
 
+// A scenario's STARTDATE is null when its control file leaves it blank: the run then starts with the rain and
+// weather data. new Date(null) would make that 1970-01-01.
+const optionalDate = (value) => (value ? new Date(value) : null);
+
 const Project = ({ project, setProject }) => {
   const TETHYS_ROOT_URL = process.env.TETHYS_APP_ROOT_URL;
   const { backend } = useContext(AppContext);
@@ -312,7 +316,7 @@ const Project = ({ project, setProject }) => {
             ...scenario.input_file.run_parameters,
             time_variables: {
               ...scenario.input_file.run_parameters.time_variables,
-              STARTDATE: new Date(scenario.input_file.run_parameters.time_variables.STARTDATE)
+              STARTDATE: optionalDate(scenario.input_file.run_parameters.time_variables.STARTDATE)
             }
           }
         }
@@ -611,7 +615,7 @@ const Project = ({ project, setProject }) => {
           ...scenario.input_file.run_parameters,
           time_variables: {
             ...scenario.input_file.run_parameters.time_variables,
-            STARTDATE: new Date(scenario.input_file.run_parameters.time_variables.STARTDATE)
+            STARTDATE: optionalDate(scenario.input_file.run_parameters.time_variables.STARTDATE)
           }
         }
       }
