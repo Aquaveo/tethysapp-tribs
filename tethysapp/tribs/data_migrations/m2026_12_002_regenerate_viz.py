@@ -7,13 +7,21 @@ cover nearly every dataset type with a visualization, so every dataset that has 
 ``tribs regenerate-viz`` does without filters. The datasets without a project, which have no files to regenerate
 from, were deleted by the migration before this one.
 
+A dataset drawn on a mesh that has no ``_voi`` file is skipped and keeps the visualization it has (see
+``mesh_without_voi``): its cells would be computed from the TIN, which for a mesh whose files do not belong together
+takes more memory than the migration has, and ends the run where no later run can get past it.
+
 Each dataset regenerated is recorded, so the next run regenerates only the datasets that are left (the failed ones
 included). Running it again is safe. It stops between datasets when the run's time budget is spent, to be continued by
 the next run. It fails, instead of ending incomplete, when GeoServer cannot be used (checked before the first dataset
 and again whenever ``RECHECK_AFTER`` datasets in a row fail) or when every dataset was tried and none has ever been
 regenerated: neither is a problem with single datasets.
 """
+import os
 import time
+
+from tribs_adapter.common.dataset_types import DatasetTypes, GltfOutputDatasetTypes
+from tribs_adapter.services.tribs_spatial_manager import TribsSpatialManager
 
 from tethysapp.tribs.cli.cli_helpers import select_datasets
 from tethysapp.tribs.cli.regenerate_viz_command import has_visualization, regenerate_dataset
@@ -24,6 +32,40 @@ DESCRIPTION = 'Regenerate the visualization of every dataset that has one.'
 
 # Datasets failing in a row before GeoServer is checked again
 RECHECK_AFTER = 3
+
+
+def mesh_without_voi(session, dataset):
+    """The mesh that regenerating ``dataset`` would compute Voronoi cells for, because it has no ``_voi`` file.
+
+    Follows the spatial manager: a TIN is drawn on its own mesh, Time-Dynamic and Time-Integrated output on the mesh
+    of its realization (with the ``_voi`` file next to the mesh or among the output files), and Basin Averaged output
+    has that mesh as its surface (``_voi`` file next to the mesh only).
+
+    Returns:
+        str: The name of the mesh, or None when the dataset is not drawn on a mesh, when its mesh has a ``_voi``
+        file, or when its mesh cannot be found (regenerating it then says what is wrong).
+    """
+    try:
+        output_path = None
+        if dataset.dataset_type == DatasetTypes.TRIBS_TIN:
+            mesh_dataset = dataset
+        elif dataset.dataset_type in GltfOutputDatasetTypes:
+            mesh_dataset = TribsSpatialManager.output_mesh_dataset(dataset.linked_realizations[0], session)
+            output_path = dataset.file_collection_client.path
+        elif dataset.dataset_type in TribsSpatialManager.SURFACE_DATASET_TYPES:
+            mesh_dataset = TribsSpatialManager.output_mesh_dataset(dataset.linked_realizations[0], session)
+        else:
+            return None
+        mesh_path = mesh_dataset.file_collection_client.path
+        node_files = [f for f in os.listdir(mesh_path) if f.endswith('.nodes')]
+    except Exception:
+        return None
+    if not node_files:
+        return None
+    mesh = os.path.join(mesh_path, os.path.splitext(node_files[0])[0])
+    if TribsSpatialManager._find_voi_file(mesh, output_path) is not None:
+        return None
+    return os.path.basename(mesh)
 
 
 def run(context):
@@ -44,12 +86,17 @@ def run(context):
     if todo:
         context.check_geoserver()
 
-    failures, left, failed_in_a_row = [], 0, 0
+    failures, left, failed_in_a_row, skipped = [], 0, 0, 0
     for position, (dataset_id, dataset) in enumerate(todo):
         if context.out_of_time():
             left = len(todo) - position
             context.report(f'The time budget is spent: {left} dataset(s) are left for the next run.')
             break
+        mesh = mesh_without_voi(session, dataset)
+        if mesh is not None:
+            skipped += 1
+            context.report(f'{dataset_id} skipped: its mesh ({mesh}) has no _voi file')
+            continue
         started = time.monotonic()
         try:
             regenerate_dataset(session, context.spatial_manager, dataset)
@@ -65,7 +112,8 @@ def run(context):
             context.mark_done(dataset_id)
             context.report(f'{dataset_id} regenerated in {time.monotonic() - started:.0f} s')
 
-    done = len(datasets) - len(failures) - left
+    done = len(datasets) - len(failures) - left - skipped
+    skipped_note = f'skipped {skipped} whose mesh has no _voi file' if skipped else ''
     if failures and done == 0 and not left:
         raise MigrationError(
             f'None of the {len(failures)} dataset(s) could be regenerated; they are in the Error status: ' +
@@ -73,9 +121,13 @@ def run(context):
         )
     if failures or left:
         message = f'Regenerated {done} of {len(datasets)} dataset(s)'
+        if skipped:
+            message += f'; {skipped_note}'
         if left:
             message += f'; stopped when the time budget was spent, with {left} left'
         if failures:
             message += '; these failed and are in the Error status: ' + ', '.join(failures)
         raise MigrationIncomplete(message)
+    if skipped:
+        return f'Regenerated {done} dataset(s); {skipped_note}.'
     return f'Regenerated {done} dataset(s).'

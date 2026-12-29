@@ -5,6 +5,8 @@ from unittest import mock
 import pytest
 import requests
 
+from tribs_adapter.common.dataset_types import DatasetTypes
+
 from tethysapp.tribs.cli import cli_helpers
 from tethysapp.tribs.data_migrations import MIGRATIONS
 from tethysapp.tribs.data_migrations import m2026_12_002_regenerate_viz as regenerate_viz
@@ -292,3 +294,114 @@ def test_check_geoserver_does_not_wait_when_the_credentials_are_refused(mocker):
     assert str(exc.value) == 'GeoServer cannot be used (the username and password were refused)'
     get.assert_called_once()
     sleep.assert_not_called()
+
+
+def test_regenerate_viz_skips_a_dataset_whose_mesh_has_no_voi_file(mocker, capsys):
+    mocker.patch.object(regenerate_viz, 'select_datasets', return_value=_datasets('a', 'b', 'c'))
+    mocker.patch.object(regenerate_viz, 'mesh_without_voi', side_effect=[None, 'TIN3', None])
+    regenerate = mocker.patch.object(regenerate_viz, 'regenerate_dataset')
+    context = _context()
+
+    assert regenerate_viz.run(context) == 'Regenerated 2 dataset(s); skipped 1 whose mesh has no _voi file.'
+
+    assert [call.args[2].id for call in regenerate.call_args_list] == ['a', 'c']
+    assert context.done == {'a', 'c'}
+    assert 'b skipped: its mesh (TIN3) has no _voi file' in capsys.readouterr().out
+
+
+def test_regenerate_viz_counts_the_skipped_datasets_apart_when_it_ends_incomplete(mocker):
+    mocker.patch.object(regenerate_viz, 'select_datasets', return_value=_datasets('a', 'b', 'c'))
+    mocker.patch.object(regenerate_viz, 'mesh_without_voi', side_effect=[None, 'TIN3', None])
+    mocker.patch.object(regenerate_viz, 'regenerate_dataset', side_effect=[None, ValueError('bad')])
+
+    with pytest.raises(MigrationIncomplete) as exc:
+        regenerate_viz.run(_context())
+
+    assert str(exc.value) == (
+        'Regenerated 1 of 3 dataset(s); skipped 1 whose mesh has no _voi file; these failed and are in the Error '
+        'status: c'
+    )
+
+
+def _collection(path, *names):
+    path.mkdir()
+    for name in names:
+        (path / name).touch()
+    return SimpleNamespace(path=str(path))
+
+
+MESH_FILES = ('TIN3.nodes', 'TIN3.tri', 'TIN3.edges', 'TIN3.z')
+
+
+@pytest.mark.parametrize('voi_file, expected', [((), 'TIN3'), (('TIN3_voi', ), None)])
+def test_mesh_without_voi_of_a_tin(tmp_path, voi_file, expected):
+    tin = SimpleNamespace(
+        dataset_type=DatasetTypes.TRIBS_TIN,
+        file_collection_client=_collection(tmp_path / 'tin', *MESH_FILES, *voi_file)
+    )
+
+    assert regenerate_viz.mesh_without_voi(mock.MagicMock(), tin) == expected
+
+
+@pytest.mark.parametrize(
+    'dataset_type, voi_next_to_mesh, voi_with_output, expected',
+    [
+        (DatasetTypes.TRIBS_OUT_TIME_DYNAMIC, False, False, 'TIN3'),
+        (DatasetTypes.TRIBS_OUT_TIME_DYNAMIC, True, False, None),
+        (DatasetTypes.TRIBS_OUT_TIME_DYNAMIC, False, True, None),
+        (DatasetTypes.TRIBS_OUT_TIME_INTEGRATED, False, False, 'TIN3'),
+        (DatasetTypes.TRIBS_OUT_TIME_INTEGRATED, False, True, None),
+        # The surface of basin output is made from the mesh alone: a _voi file with the output is not looked for
+        (DatasetTypes.TRIBS_OUT_MRF, False, True, 'TIN3'),
+        (DatasetTypes.TRIBS_OUT_MRF, True, False, None),
+    ]
+)
+def test_mesh_without_voi_of_output_drawn_on_its_realization_mesh(
+    mocker, tmp_path, dataset_type, voi_next_to_mesh, voi_with_output, expected
+):
+    mesh = SimpleNamespace(
+        file_collection_client=_collection(tmp_path / 'mesh', *MESH_FILES, *(['TIN3_voi'] if voi_next_to_mesh else []))
+    )
+    output_mesh_dataset = mocker.patch.object(
+        regenerate_viz.TribsSpatialManager, 'output_mesh_dataset', return_value=mesh
+    )
+    realization, session = mock.MagicMock(), mock.MagicMock()
+    output = SimpleNamespace(
+        dataset_type=dataset_type,
+        linked_realizations=[realization],
+        file_collection_client=_collection(tmp_path / 'output', *(['run_voi'] if voi_with_output else [])),
+    )
+
+    assert regenerate_viz.mesh_without_voi(session, output) == expected
+    output_mesh_dataset.assert_called_once_with(realization, session)
+
+
+def test_mesh_without_voi_is_none_for_a_dataset_that_is_not_drawn_on_a_mesh(tmp_path):
+    raster = SimpleNamespace(
+        dataset_type=DatasetTypes.RASTER_CONT_GEOTIFF,
+        file_collection_client=_collection(tmp_path / 'raster', 'dem.tif')
+    )
+
+    assert regenerate_viz.mesh_without_voi(mock.MagicMock(), raster) is None
+
+
+@pytest.mark.parametrize(
+    'dataset',
+    [
+        # Its files are gone
+        SimpleNamespace(dataset_type=DatasetTypes.TRIBS_TIN, file_collection_client=SimpleNamespace(path='/not/there')),
+        # No realization to take the mesh from
+        SimpleNamespace(dataset_type=DatasetTypes.TRIBS_OUT_TIME_DYNAMIC, linked_realizations=[]),
+    ]
+)
+def test_mesh_without_voi_leaves_a_dataset_whose_mesh_cannot_be_found_to_be_regenerated(dataset):
+    """Regenerating it then fails with the reason, and the dataset is reported as failed."""
+    assert regenerate_viz.mesh_without_voi(mock.MagicMock(), dataset) is None
+
+
+def test_mesh_without_voi_is_none_for_a_tin_without_a_nodes_file(tmp_path):
+    tin = SimpleNamespace(
+        dataset_type=DatasetTypes.TRIBS_TIN, file_collection_client=_collection(tmp_path / 'tin', 'TIN3.tri')
+    )
+
+    assert regenerate_viz.mesh_without_voi(mock.MagicMock(), tin) is None
