@@ -141,7 +141,8 @@ class MigrationContext:
 
     @staticmethod
     def report(message):
-        print(f'  {message}')
+        # Flushed: the migrate Job's output is not a terminal, and a killed run would lose what was buffered
+        print(f'  {message}', flush=True)
 
 
 class MigrationError(Exception):
