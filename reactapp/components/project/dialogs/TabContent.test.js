@@ -287,6 +287,36 @@ describe("TabContent Function", () => {
     expect(screen.queryByText("RIBSHYDOUTPUT")).not.toBeInTheDocument();
   });
 
+  it("Shows a blank STARTDATE as an empty, locked date that can be unlocked", () => {
+    const timeVariables = { STARTDATE: null, RUNTIME: 24 };
+
+    renderWithForm(
+      <div>
+        {TabContent(timeVariables, timeVariables, "run_parameters.time_variables", datasets, groupByIdAndType(datasets))}
+      </div>,
+      { initialValues: { input_file: { run_parameters: { time_variables: timeVariables } } } }
+    );
+
+    const startdate = screen.getByRole("textbox", { name: "STARTDATE" });
+    expect(startdate.value).toBe("");
+    expect(startdate).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "Unlock STARTDATE" })).toBeInTheDocument();
+  });
+
+  it("Does not offer to unlock STARTDATE on a read-only form", () => {
+    const timeVariables = { STARTDATE: new Date("07/20/2021") };
+
+    renderWithForm(
+      <div>
+        {TabContent(timeVariables, timeVariables, "time_variables", datasets, groupByIdAndType(datasets), true)}
+      </div>,
+      { initialValues: { input_file: { time_variables: timeVariables } } }
+    );
+
+    expect(screen.getByRole("textbox", { name: "STARTDATE" })).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Unlock STARTDATE" })).not.toBeInTheDocument();
+  });
+
   it("Handles empty keysWithObjects and returns null", () => {
     const keysWithObjects = {
       empty_object: null

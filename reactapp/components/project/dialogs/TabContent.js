@@ -1,6 +1,7 @@
 import { Col, Row } from "react-bootstrap";
 import TextInput from "components/forms/TextInput";
 import DateInput from 'components/forms/DateInput';
+import LockedDateInput from 'components/forms/LockedDateInput';
 import NumberInput from 'components/forms/NumberInput';
 import SelectInput from 'components/forms/SelectInput';
 import { DATASET_TYPE_MAPS, KEY_NAME_TO_DATASET_TYPE_MAP } from "constants/projectConstants";
@@ -9,7 +10,7 @@ import FileSelect from "../forms/FileSelect";
 import * as ProjectConstants from 'constants/projectConstants.js';
 import * as UnitConstants from 'constants/unitConstants.js';
 import * as ToolTipConstants from "constants/tooltipConstants";
-import { NON_RENDER_KEYS, READ_ONLY_KEYS } from "constants/ModelControlConstants";
+import { NON_RENDER_KEYS, READ_ONLY_KEYS, UNLOCKABLE_KEYS } from "constants/ModelControlConstants";
 
 export function getKeyNames(obj) {
   const keysWithObjects = Object.entries(obj)
@@ -137,6 +138,18 @@ export function TabContent(
       (valueType === "object" && firstValue instanceof Date) ||
       nestedKeyName.toLowerCase().includes("date")
     ) {
+      if (!readOnly && UNLOCKABLE_KEYS[nestedKeyName]) {
+        // Locked like the other read-only fields, but the user can unlock it
+        return (
+          <LockedDateInput
+            key={colIndex}
+            label={getCapitalizedKey(nestedKeyName)}
+            name={name}
+            tooltip={ToolTipConstants[nestedKeyName]}
+            warning={UNLOCKABLE_KEYS[nestedKeyName]}
+          />
+        );
+      }
       return (
         <DateInput
           key={colIndex}
