@@ -15,6 +15,7 @@ import { getCapitalizedKey, getKeyNames, groupByIdAndType, TabContent } from './
 import { modelControlDatasetPropTypes } from 'components/tree/propTypes';
 import { NON_RENDER_KEYS } from 'constants/ModelControlConstants';
 import SpatialDropdown from '../forms/SpatialDropdown';
+import { withWallClockDates } from 'lib/wallClockDates';
 
 const StyledTabs = styled(Tabs)`
   position: sticky;
@@ -98,7 +99,8 @@ const ModelControl = ({
   };
 
   const handleSubmit = (values) => {
-    updateScenario(values)
+    // Dates go as the time the user sees, with no time zone (see lib/wallClockDates)
+    updateScenario(withWallClockDates(values))
   };
 
   const initialValues = ModelControlInitialValues(ms);

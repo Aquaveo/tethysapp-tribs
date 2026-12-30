@@ -157,6 +157,23 @@ describe("Model Control", () => {
     expect(submitCallback.mock.calls[0][0].attributes.srid).toBe("32613");
   });
 
+  it("Submits STARTDATE as the time shown, with no time zone", async () => {
+    const user = userEvent.setup();
+    const submitCallback = jest.fn();
+    const scenario = JSON.parse(JSON.stringify(modelScenario[0]));
+    scenario.input_file.run_parameters.time_variables.STARTDATE = "2021-07-20T00:00:00";
+    render(<ModelControl modelScenario={scenario} datasets={datasets} updateScenario={submitCallback} show />);
+
+    // Save shows once something has changed
+    await user.selectOptions(screen.getByLabelText("Spatial Reference"), "32613");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(submitCallback).toHaveBeenCalled());
+    const sent = submitCallback.mock.calls[0][0];
+    expect(sent.input_file.run_parameters.time_variables.STARTDATE).toBe("2021-07-20T00:00:00");
+    expect(JSON.stringify(sent)).not.toMatch(/\d{2}:\d{2}:\d{2}\.\d{3}Z/);
+  });
+
   it.skip("Auto Selects the new dataset type when it's added.", async () => {
     // TODO Finish this test when the backend methods are fully mocked.
     // const user = userEvent.setup();
