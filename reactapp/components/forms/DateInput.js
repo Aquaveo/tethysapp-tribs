@@ -18,7 +18,7 @@ const DatePickerWrapperStyles = createGlobalStyle`
   }
 `;
 
-const DateInput = ({ label, size = "sm", tooltip = "", ...props }) => {
+const DateInput = ({ label, size = "sm", tooltip = "", addon = null, ...props }) => {
   const inputId = props.id || props.name
   const { field, fieldState } = useController({ name: props.name });
 
@@ -39,17 +39,23 @@ const DateInput = ({ label, size = "sm", tooltip = "", ...props }) => {
         {tooltip && <ToolTip message={tooltip} keyName={props.id || props.name} />}
       </Col>
       <Col sm={9}>
-        <DatePicker
-          id={inputId}
-          wrapperClassName="date_picker"
-          selected={field.value ?? null}
-          onChange={field.onChange}
-          onBlur={field.onBlur}
-          className="form-control"
-          dateFormat="MM/dd/yyyy"
-          {...props}
-          popperClassName="date_popper"
-        />
+        {/* The add-on, if there is one, sits to the right of the field on the same line */}
+        <div className="d-flex align-items-stretch" data-testid={`${inputId}-line`}>
+          <div className="flex-grow-1">
+            <DatePicker
+              id={inputId}
+              wrapperClassName="date_picker"
+              selected={field.value ?? null}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              className="form-control"
+              dateFormat="MM/dd/yyyy"
+              {...props}
+              popperClassName="date_popper"
+            />
+          </div>
+          {addon}
+        </div>
         <DatePickerWrapperStyles />
         <div
           className="invalid-feedback"
@@ -64,7 +70,8 @@ const DateInput = ({ label, size = "sm", tooltip = "", ...props }) => {
 
 DateInput.propTypes = {
   ...inputPropTypes,
-  tooltip: PropTypes.string
+  tooltip: PropTypes.string,
+  addon: PropTypes.node,
 };
 
 export default DateInput;
