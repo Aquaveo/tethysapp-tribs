@@ -293,6 +293,13 @@ export const DATASET_TYPE_MAPS = {
   TRIBS_OUT_STATIONS: DATASET_GROUPS.OUTPUT,
 };
 
+// Dataset types whose files are placed on the map, and so are uploaded with a spatial reference
+export const SPATIAL_DATASET_TYPES = Object.keys(DATASET_TYPE_MAPS).filter((type) =>
+  [DATASET_GROUPS.MESH, DATASET_GROUPS.GIS, DATASET_GROUPS.RASTER].includes(DATASET_TYPE_MAPS[type])
+);
+
+export const isSpatialDatasetType = (datasetType) => SPATIAL_DATASET_TYPES.includes(datasetType);
+
 // Dataset types the project editor does not show anywhere (tree, map, variables, legend). The datasets are still
 // created after a model run and their files are still part of the realization download.
 export const HIDDEN_DATASET_TYPES = [

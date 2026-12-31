@@ -18,8 +18,9 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from tethysapp.tribs import uploads
 from tethysapp.tribs.controllers.uploads import (
-    _off_shared_thread, _upload_chunk, _upload_complete, upload_chunk, upload_complete
+    _off_shared_thread, _resolve_srs, _upload_chunk, _upload_complete, resolve_srs, upload_chunk, upload_complete
 )
+from tethysapp.tribs.spatial_reference import MAX_WKT_CHARS
 
 PROJECT_ID = str(uuid.uuid4())
 
@@ -29,10 +30,12 @@ PROJECT_ID = str(uuid.uuid4())
 URL_PATTERNS = {
     'project_upload_chunk': r'^project/(?P<resource_id>[0-9A-Za-z-_.]+)/upload/chunk/$',
     'project_upload_complete': r'^project/(?P<resource_id>[0-9A-Za-z-_.]+)/upload/complete/$',
+    'project_upload_resolve_srs': r'^project/(?P<resource_id>[0-9A-Za-z-_.]+)/upload/resolve-srs/$',
 }
 urlpatterns = [
     re_path(URL_PATTERNS['project_upload_chunk'], upload_chunk),
     re_path(URL_PATTERNS['project_upload_complete'], upload_complete),
+    re_path(URL_PATTERNS['project_upload_resolve_srs'], resolve_srs),
 ]
 
 
@@ -90,7 +93,7 @@ def _post_complete(headers, action_id, files, project_id=PROJECT_ID):
 
 
 def test_urls_are_registered():
-    """Tethys registers both views with the patterns above. Run in a subprocess: registration reloads modules."""
+    """Tethys registers the views with the patterns above. Run in a subprocess: registration reloads modules."""
     script = (
         'import json, django; django.setup()\n'
         'from tethysapp.tribs.app import Tribs\n'
@@ -101,9 +104,10 @@ def test_urls_are_registered():
     assert json.loads(result.stdout.strip().splitlines()[-1]) == URL_PATTERNS
 
 
-def test_registered_views_are_async_and_csrf_exempt():
-    assert asyncio.iscoroutinefunction(upload_chunk)
-    assert getattr(upload_chunk, 'csrf_exempt', False)
+@pytest.mark.parametrize('view', [upload_chunk, upload_complete, resolve_srs])
+def test_registered_views_are_async_and_csrf_exempt(view):
+    assert asyncio.iscoroutinefunction(view)
+    assert getattr(view, 'csrf_exempt', False)
 
 
 @pytest.mark.asyncio
@@ -283,3 +287,67 @@ def test_complete_with_missing_piece_is_refused(auth_header, workspace, access):
 
     assert response.status_code == 400
     assert 'missing pieces' in response.data['error']
+
+
+PAYSON_PRJ = (
+    'PROJCS["UTM Zone 12, Northern Hemisphere",GEOGCS["NAD83",DATUM["North_American_Datum_1983",SPHEROID["GRS 1980",'
+    '6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["Degree",0.0174532925199433]],'
+    'PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-111],'
+    'PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],'
+    'UNIT["Meter",1]]'
+)
+
+
+def _post_resolve_srs(headers, body, project_id=PROJECT_ID):
+    request = APIRequestFactory().post(
+        f'/apps/tribs/project/{project_id}/upload/resolve-srs/',
+        json.dumps(body),
+        content_type='application/json',
+        **headers,
+    )
+    return _resolve_srs(request, resource_id=project_id)
+
+
+def test_resolve_srs_names_the_epsg_code_of_a_prj(auth_header, workspace, access):
+    response = _post_resolve_srs(auth_header, {'wkt': PAYSON_PRJ})
+
+    assert response.status_code == 200
+    assert response.data == {'srid': 26912, 'name': 'NAD83 / UTM zone 12N'}
+    assert access.call_args.args[2] == PROJECT_ID
+
+
+def test_resolve_srs_answers_null_for_wkt_without_an_epsg_code(auth_header, workspace, access):
+    response = _post_resolve_srs(auth_header, {'wkt': 'not WKT'})
+
+    assert response.status_code == 200
+    assert response.data == {'srid': None, 'name': None}
+
+
+@pytest.mark.parametrize('headers', [{}, {'HTTP_AUTHORIZATION': 'Bearer not-a-token'}])
+def test_resolve_srs_without_a_valid_token_is_refused(db, headers, workspace, access):
+    assert _post_resolve_srs(headers, {'wkt': PAYSON_PRJ}).status_code == 401
+    access.assert_not_called()
+
+
+def test_resolve_srs_for_a_user_without_project_access_is_refused(auth_header, workspace, access):
+    access.return_value = False
+
+    assert _post_resolve_srs(auth_header, {'wkt': PAYSON_PRJ}).status_code == 403
+
+
+@pytest.mark.parametrize(
+    'body, project_id, error', [
+        (['wkt'], PROJECT_ID, 'JSON object'),
+        ({}, PROJECT_ID, '"wkt"'),
+        (dict(wkt=4326), PROJECT_ID, '"wkt"'),
+        (dict(wkt='  '), PROJECT_ID, '"wkt"'),
+        (dict(wkt='x' * (MAX_WKT_CHARS + 1)), PROJECT_ID, 'longer than'),
+        (dict(wkt=PAYSON_PRJ), '../..', 'Invalid project id'),
+    ]
+)
+def test_resolve_srs_refuses_a_bad_request(auth_header, workspace, access, body, project_id, error):
+    response = _post_resolve_srs(auth_header, body, project_id=project_id)
+
+    assert response.status_code == 400
+    assert error in response.data['error']
+    access.assert_not_called()
