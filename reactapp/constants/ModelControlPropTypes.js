@@ -168,6 +168,14 @@ export const ModelControlPropTypes = PropTypes.shape({
         GRAPHOPTION: PropTypes.oneOf(Object.values(ProjectConstants.GRAPHOPTION)),
         GRAPHFILE: PropTypes.shape(INPUT_FILE_PROPTYPES),
       }),
+      channel_transmission_losses: PropTypes.shape({
+        CHANNELCONDUCTIVITY: PropTypes.number,
+        TRANSIENTCONDUCTIVITY: PropTypes.number,
+        TRANSIENTTIME: PropTypes.number,
+        CHANNELPOROSITY: PropTypes.number,
+        CHANPOREINDEX: PropTypes.number,
+        CHANPSIB: PropTypes.number,
+      }),
     }),
     visualization: PropTypes.shape({
       OPTVIZ: PropTypes.oneOf(Object.values(ProjectConstants.OPTVIZ)),
@@ -338,6 +346,14 @@ export const ModelControlPropTypes = PropTypes.shape({
             PARALLELMODE: PropTypes.oneOf(Object.values(ProjectConstants.PARALLELMODE)),
             GRAPHOPTION: PropTypes.oneOf(Object.values(ProjectConstants.GRAPHOPTION)),
             GRAPHFILE: PropTypes.shape(INPUT_FILE_PROPTYPES),
+          }),
+          channel_transmission_losses: PropTypes.shape({
+            CHANNELCONDUCTIVITY: PropTypes.number,
+            TRANSIENTCONDUCTIVITY: PropTypes.number,
+            TRANSIENTTIME: PropTypes.number,
+            CHANNELPOROSITY: PropTypes.number,
+            CHANPOREINDEX: PropTypes.number,
+            CHANPSIB: PropTypes.number,
           }),
         }),
         visualization: PropTypes.shape({

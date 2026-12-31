@@ -765,6 +765,14 @@ export const serialized_project = {
                             "file_collection_paths": [],
                             "path": ""
                         }
+                    },
+                    "channel_transmission_losses": {
+                        "CHANNELCONDUCTIVITY": 1.5,
+                        "TRANSIENTCONDUCTIVITY": 3.0,
+                        "TRANSIENTTIME": 2.0,
+                        "CHANNELPOROSITY": 0.4,
+                        "CHANPOREINDEX": 0.6,
+                        "CHANPSIB": -200.0
                     }
                 },
                 "visualization": {
@@ -1237,6 +1245,14 @@ export const serialized_project = {
                                     "file_collection_paths": [],
                                     "path": ""
                                 }
+                            },
+                            "channel_transmission_losses": {
+                                "CHANNELCONDUCTIVITY": 1.5,
+                                "TRANSIENTCONDUCTIVITY": 3.0,
+                                "TRANSIENTTIME": 2.0,
+                                "CHANNELPOROSITY": 0.4,
+                                "CHANPOREINDEX": 0.6,
+                                "CHANPSIB": -200.0
                             }
                         },
                         "visualization": {

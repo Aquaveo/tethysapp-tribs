@@ -178,6 +178,14 @@ const modelControlSchema = Yup.object().shape({
         GRAPHOPTION: Yup.number().oneOf(Object.values(ProjectConstants.GRAPHOPTION)),
         GRAPHFILE: Yup.object().shape(INPUT_FILE_VALIDATION),
       }),
+      channel_transmission_losses: Yup.object().shape({
+        CHANNELCONDUCTIVITY: Yup.number(),
+        TRANSIENTCONDUCTIVITY: Yup.number(),
+        TRANSIENTTIME: Yup.number(),
+        CHANNELPOROSITY: Yup.number(),
+        CHANPOREINDEX: Yup.number(),
+        CHANPSIB: Yup.number(),
+      }),
     }),
     visualization: Yup.object().shape({
       OPTVIZ: Yup.number().oneOf(Object.values(ProjectConstants.OPTVIZ)),
@@ -348,6 +356,14 @@ const modelControlSchema = Yup.object().shape({
             PARALLELMODE: Yup.number().oneOf(Object.values(ProjectConstants.PARALLELMODE)),
             GRAPHOPTION: Yup.number().oneOf(Object.values(ProjectConstants.GRAPHOPTION)),
             GRAPHFILE: Yup.object().shape(INPUT_FILE_VALIDATION),
+          }),
+          channel_transmission_losses: Yup.object().shape({
+            CHANNELCONDUCTIVITY: Yup.number(),
+            TRANSIENTCONDUCTIVITY: Yup.number(),
+            TRANSIENTTIME: Yup.number(),
+            CHANNELPOROSITY: Yup.number(),
+            CHANPOREINDEX: Yup.number(),
+            CHANPSIB: Yup.number(),
           }),
         }),
         visualization: Yup.object().shape({

@@ -174,6 +174,46 @@ describe("Model Control", () => {
     expect(JSON.stringify(sent)).not.toMatch(/\d{2}:\d{2}:\d{2}\.\d{3}Z/);
   });
 
+  describe("channel transmission losses", () => {
+    const CARDS = {
+      CHANNELCONDUCTIVITY: 1.5,
+      TRANSIENTCONDUCTIVITY: 3,
+      TRANSIENTTIME: 2,
+      CHANNELPOROSITY: 0.4,
+      CHANPOREINDEX: 0.6,
+      CHANPSIB: -200,
+    };
+
+    it("Shows the six cards with the scenario's values, and the option that turns them on", () => {
+      render(<ModelControl modelScenario={modelScenario[0]} datasets={datasets} show />);
+
+      const shown = Object.fromEntries(
+        Object.keys(CARDS).map((card) => [card, screen.getByLabelText(card).valueAsNumber])
+      );
+      expect(shown).toEqual(CARDS);
+      expect(screen.getByLabelText("OPTPERCOLATION")).toBeInTheDocument();
+    });
+
+    it("Submits a changed card with the others unchanged", async () => {
+      const user = userEvent.setup();
+      const submitCallback = jest.fn();
+      render(
+        <ModelControl modelScenario={modelScenario[0]} datasets={datasets} updateScenario={submitCallback} show />
+      );
+
+      const input = screen.getByLabelText("CHANNELPOROSITY");
+      await user.clear(input);
+      await user.type(input, "0.35");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(submitCallback).toHaveBeenCalled());
+      expect(submitCallback.mock.calls[0][0].input_file.modes.channel_transmission_losses).toEqual({
+        ...CARDS,
+        CHANNELPOROSITY: 0.35,
+      });
+    });
+  });
+
   it.skip("Auto Selects the new dataset type when it's added.", async () => {
     // TODO Finish this test when the backend methods are fully mocked.
     // const user = userEvent.setup();

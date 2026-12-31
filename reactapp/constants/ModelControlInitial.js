@@ -185,6 +185,14 @@ export const ModelControlInitialValues = (ms) => {
             GRAPHOPTION: ms.input_file?.modes?.parallel?.GRAPHOPTION,
             GRAPHFILE: getFileStructure(ms.input_file?.modes?.parallel?.GRAPHFILE),
           },
+          channel_transmission_losses: {
+            CHANNELCONDUCTIVITY: ms.input_file?.modes?.channel_transmission_losses?.CHANNELCONDUCTIVITY,
+            TRANSIENTCONDUCTIVITY: ms.input_file?.modes?.channel_transmission_losses?.TRANSIENTCONDUCTIVITY,
+            TRANSIENTTIME: ms.input_file?.modes?.channel_transmission_losses?.TRANSIENTTIME,
+            CHANNELPOROSITY: ms.input_file?.modes?.channel_transmission_losses?.CHANNELPOROSITY,
+            CHANPOREINDEX: ms.input_file?.modes?.channel_transmission_losses?.CHANPOREINDEX,
+            CHANPSIB: ms.input_file?.modes?.channel_transmission_losses?.CHANPSIB,
+          },
         },
         visualization: {
           OPTVIZ: ms.input_file?.visualization?.OPTVIZ,
@@ -354,6 +362,14 @@ export const ModelControlInitialValues = (ms) => {
               PARALLELMODE: ms.realizations?.input_file?.modes?.parallel?.PARALLELMODE,
               GRAPHOPTION: ms.realizations?.input_file?.modes?.parallel?.GRAPHOPTION,
               GRAPHFILE: getFileStructure(ms.realizations?.input_file?.modes?.parallel?.GRAPHFILE),
+            },
+            channel_transmission_losses: {
+              CHANNELCONDUCTIVITY: ms.realizations?.input_file?.modes?.channel_transmission_losses?.CHANNELCONDUCTIVITY,
+              TRANSIENTCONDUCTIVITY: ms.realizations?.input_file?.modes?.channel_transmission_losses?.TRANSIENTCONDUCTIVITY,
+              TRANSIENTTIME: ms.realizations?.input_file?.modes?.channel_transmission_losses?.TRANSIENTTIME,
+              CHANNELPOROSITY: ms.realizations?.input_file?.modes?.channel_transmission_losses?.CHANNELPOROSITY,
+              CHANPOREINDEX: ms.realizations?.input_file?.modes?.channel_transmission_losses?.CHANPOREINDEX,
+              CHANPSIB: ms.realizations?.input_file?.modes?.channel_transmission_losses?.CHANPSIB,
             },
           },
           visualization: {
