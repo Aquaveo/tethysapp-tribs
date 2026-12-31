@@ -341,6 +341,11 @@ variables under "More variables". Deferred:
   - *Fix:* also send the `*_DATA` and `*_DELETE` results to the group (`channel_layer.group_send`, plus a consumer
     handler that forwards them to its socket).
   - *Check:* the browser's handlers must cope with changes they didn't ask for (no pending action, no progress toast).
+- **Rename workflow outputs whose name is taken** (GUI workflow test finding G.8, 2026-12-31).
+  - *What's wrong:* an upload whose name is already in the project gets " (1)" added, but a workflow output does not.
+    Running Prepare Parallelization twice on one TIN leaves two datasets named `CF1_trees_TIN1_flow_2procs.metis`,
+    and the dataset pickers and the project tree can't tell them apart.
+  - *Fix:* give workflow outputs the same unique-name rule as uploads when the dataset is created.
 
 ## Streamflow at interior nodes
 
