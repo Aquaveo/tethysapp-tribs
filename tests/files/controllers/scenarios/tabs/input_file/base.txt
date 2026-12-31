@@ -51,7 +51,7 @@
 					Tuple[0]:						Meteorological Variables
 					Tuple[1]:							Dictionary
 						Key:							TLINKE
-						Values:								2.0
+						Values:								2.5
 						Key:							MINSNTEMP
 						Values:								-27.0
 						Key:							TEMPLAPSE
