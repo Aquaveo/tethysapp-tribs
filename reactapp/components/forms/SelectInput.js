@@ -46,6 +46,10 @@ const SelectInput = ({ label, size = "sm", tooltip = "", options, ...props }) =>
     setFieldValue(selectedOption.value);
   };
 
+  // A field with no value (null from the server) shows the empty option, if there is one. The value is never
+  // undefined: react-select would then show the option picked last, whatever the form holds.
+  const selectedOption = options?.find((option) => option.value === (field.value ?? "")) ?? null;
+
   return (
     <Form.Group as={Row} controlId={inputId} className="mb-2">
       <Col
@@ -69,8 +73,7 @@ const SelectInput = ({ label, size = "sm", tooltip = "", options, ...props }) =>
           {...field}
           {...props}
           options={options}
-          defaultValue={options[0]}
-          value={options ? options.find(option => option.value === field.value) : ""}
+          value={selectedOption}
           size={size}
           isSearchable
           onChange={handleChange}
