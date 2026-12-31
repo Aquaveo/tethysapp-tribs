@@ -46,6 +46,12 @@ def test_get_persistent_store_database_as_url_is_tethys_answer(tethys_url):
     tethys_url.assert_called_once_with('primary_db', as_url=True)
 
 
+def test_get_persistent_store_database_sessionmaker_wins_over_url(tethys_url):
+    make_session = Tribs.get_persistent_store_database('primary_db', as_url=True, as_sessionmaker=True)
+
+    assert isinstance(make_session, sessionmaker)
+
+
 def test_get_persistent_store_database_another_database_has_its_own_engine(tethys_url):
     engine = Tribs.get_persistent_store_database('primary_db')
     tethys_url.return_value = OTHER_URL

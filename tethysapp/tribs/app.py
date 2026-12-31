@@ -298,7 +298,7 @@ class Tribs(TethysAppBase):
             sqlalchemy.Engine, sessionmaker or sqlalchemy.URL; None when the setting has no service assigned.
         """
         url = super().get_persistent_store_database(name, as_url=True)
-        if as_url or url is None:
+        if url is None or (as_url and not as_sessionmaker):  # asked for both, Tethys returns the sessionmaker
             return url
 
         key = url.render_as_string(hide_password=False) if hasattr(url, 'render_as_string') else str(url)
