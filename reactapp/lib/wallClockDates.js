@@ -13,11 +13,20 @@ export function wallClockString(date) {
   );
 }
 
-/** A copy of a value in which every Date, at any depth of its objects and arrays, is its wall clock string. */
+const isPlainObject = (value) => {
+  if (value === null || typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+
+/**
+ * A copy of a value in which every Date, at any depth of its plain objects and arrays, is its wall clock string.
+ * Any other object, such as a File, is passed on as it is.
+ */
 export function withWallClockDates(value) {
   if (value instanceof Date) return wallClockString(value);
   if (Array.isArray(value)) return value.map(withWallClockDates);
-  if (value !== null && typeof value === "object") {
+  if (isPlainObject(value)) {
     return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, withWallClockDates(v)]));
   }
   return value;
