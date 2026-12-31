@@ -3,8 +3,9 @@ import { DATASET_TYPE_MAPS } from "constants/projectConstants";
 import PropTypes from "prop-types";
 import { validate as uuidValidate } from "uuid";
 
+// An optional UUID: one that is absent (null or undefined) is not an error
 export const matchesUUID = (props, propName, componentName) => {
-  if (!uuidValidate(props[propName]) && props[propName] !== null) {
+  if (props[propName] != null && !uuidValidate(props[propName])) {
     return new Error(`Invalid prop ${propName} passed to ${componentName}. Expected a valid UUID and got ${props[propName]}`);
   }
 };
@@ -17,6 +18,12 @@ matchesUUID.isRequired = (props, propName, componentName) => {
   }
   return matchesUUID(props, propName, componentName);
 };
+
+// A date as the server sends it (text) or already made a Date
+export const dateOrString = PropTypes.oneOfType([
+  PropTypes.string,
+  PropTypes.instanceOf(Date),
+]);
 
 const datasetProps = {
   id: matchesUUID.isRequired,
