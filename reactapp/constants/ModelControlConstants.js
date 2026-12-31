@@ -11,6 +11,14 @@ export const READ_ONLY_KEYS = [
   "OPINTRVL",
 ];
 
+// Read-only fields the user can unlock, past this warning.
+export const UNLOCKABLE_KEYS = {
+  STARTDATE:
+    "STARTDATE is locked because Run Simulation checks it against the rain and weather data: the run is refused " +
+    "if it is before the data starts or after it ends. Only change it if you know what you are doing. " +
+    "Clear it to start the run at the start of the data.",
+};
+
 export const NON_RENDER_KEYS = [
   "INTSTORMMAX",
   "RAINSEARCH",

@@ -4,6 +4,12 @@ function parseDate(dateString) {
   return isNaN(Date.parse(dateString)) ? DEFAULT_TIME : new Date(Date.parse(dateString));
 }
 
+// The scenario's STARTDATE is null when its control file leaves it blank (the run then starts with the rain and
+// weather data). It stays null here: the time the page loaded would be stored when the form is saved.
+function parseOptionalDate(dateString) {
+  return isNaN(Date.parse(dateString)) ? null : new Date(Date.parse(dateString));
+}
+
 function getFileStructure(object_path) {
   return {
     resource_id: object_path?.resource_id ?? null,
@@ -35,7 +41,7 @@ export const ModelControlInitialValues = (ms) => {
         file_name: ms.input_file?.file_name,
         run_parameters: {
           time_variables: {
-            STARTDATE: parseDate(ms.input_file?.run_parameters?.time_variables?.STARTDATE),
+            STARTDATE: parseOptionalDate(ms.input_file?.run_parameters?.time_variables?.STARTDATE),
             RUNTIME: ms.input_file?.run_parameters?.time_variables?.RUNTIME,
             TIMESTEP: ms.input_file?.run_parameters?.time_variables?.TIMESTEP,
             GWSTEP: ms.input_file?.run_parameters?.time_variables?.GWSTEP,

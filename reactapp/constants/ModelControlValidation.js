@@ -38,7 +38,7 @@ const modelControlSchema = Yup.object().shape({
     file_name: Yup.string(), // Change this to match certain file formats
     run_parameters: Yup.object().shape({
       time_variables: Yup.object().shape({
-        STARTDATE: Yup.date(),
+        STARTDATE: Yup.date().nullable(),
         RUNTIME: Yup.number(),
         TIMESTEP: Yup.number(),
         GWSTEP: Yup.number(),
