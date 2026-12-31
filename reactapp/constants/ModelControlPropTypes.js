@@ -1,6 +1,6 @@
 import PropTypes from "prop-types";
 import * as ProjectConstants from 'constants/projectConstants.js';
-import { matchesUUID } from "components/tree/propTypes";
+import { dateOrString, matchesUUID } from "components/tree/propTypes";
 
 const INPUT_FILE_PROPTYPES = {
   resource_id: matchesUUID,
@@ -13,7 +13,7 @@ export const ModelControlPropTypes = PropTypes.shape({
   id: matchesUUID,
   attributes: PropTypes.object,
   created_by: PropTypes.string,
-  date_created: PropTypes.instanceOf(Date),
+  date_created: dateOrString,
   description: PropTypes.string,
   display_type_plural: PropTypes.string,
   display_type_singular: PropTypes.string,
@@ -185,7 +185,7 @@ export const ModelControlPropTypes = PropTypes.shape({
       id: matchesUUID,
       attributes: PropTypes.object,
       created_by: PropTypes.string,
-      date_created: PropTypes.instanceOf(Date),
+      date_created: dateOrString,
       description: PropTypes.string,
       display_type_plural: PropTypes.string,
       display_type_singular: PropTypes.string,
