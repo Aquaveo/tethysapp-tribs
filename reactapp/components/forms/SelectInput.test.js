@@ -1,7 +1,7 @@
 import { useState } from "react";
 import PropTypes from "prop-types";
 import { screen, act } from "@testing-library/react";
-import { useWatch } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 import { renderWithForm } from "config/tests/renderWithForm";
 import { ProjectObjectContext } from "react-tethys/context";
 
@@ -214,6 +214,61 @@ describe("selecting a dataset uploaded with the + button", () => {
 
     expect(screen.getByTestId("value")).toHaveTextContent("1");
     expect(screen.getByTestId("location")).toHaveTextContent("foo");
+  });
+});
+
+describe("a field with no value", () => {
+  // Empties the field as the form does when it is reset or loads another scenario
+  const EmptyButton = () => {
+    const { setValue } = useFormContext();
+    return <button type="button" onClick={() => setValue("foo", null)}>Empty the field</button>;
+  };
+
+  it("Shows the empty option when the value is null", () => {
+    renderWithForm(
+      <SelectInput name="foo" label="Foo" options={mockedOptions} />,
+      { initialValues: { foo: null } }
+    );
+
+    expect(screen.getByText("Select an Option")).toBeInTheDocument();
+  });
+
+  it("Shows the empty option, not the option picked before, once the form empties the field", async () => {
+    renderWithForm(
+      <>
+        <SelectInput name="foo" label="Foo" options={mockedOptions} />
+        <EmptyButton />
+      </>,
+      { initialValues: { foo: "1" } }
+    );
+    await act(() => {
+      select(screen.getByLabelText("Foo"), "Two");
+    });
+    expect(screen.getByText("Two")).toBeInTheDocument();
+
+    act(() => screen.getByText("Empty the field").click());
+
+    expect(screen.queryByText("Two")).not.toBeInTheDocument();
+    expect(screen.getByText("Select an Option")).toBeInTheDocument();
+  });
+
+  it("Shows no option when the options have no empty one", async () => {
+    const options = mockedOptions.slice(1);
+    renderWithForm(
+      <>
+        <SelectInput name="foo" label="Foo" options={options} />
+        <EmptyButton />
+      </>,
+      { initialValues: { foo: "1" } }
+    );
+    await act(() => {
+      select(screen.getByLabelText("Foo"), "Two");
+    });
+
+    act(() => screen.getByText("Empty the field").click());
+
+    expect(screen.queryByText("One")).not.toBeInTheDocument();
+    expect(screen.queryByText("Two")).not.toBeInTheDocument();
   });
 });
 
