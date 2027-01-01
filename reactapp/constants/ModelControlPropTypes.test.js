@@ -35,6 +35,20 @@ describe("ModelControlPropTypes", () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
+  const withStartDate = (STARTDATE) => ({ input_file: { run_parameters: { time_variables: { STARTDATE } } } });
+
+  it.each(DATES)("Accepts a scenario whose STARTDATE is %s", (_, date) => {
+    check(withStartDate(date));
+
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it.each(DATES)("Accepts a realization whose STARTDATE is %s", (_, date) => {
+    check({ realizations: [withStartDate(date)] });
+
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
   it("Rejects a date_created that is a number", () => {
     check({ date_created: 1798702815000 });
 

@@ -28,7 +28,7 @@ export const ModelControlPropTypes = PropTypes.shape({
     file_name: PropTypes.string,
     run_parameters: PropTypes.shape({
       time_variables: PropTypes.shape({
-        STARTDATE: PropTypes.instanceOf(Date),
+        STARTDATE: dateOrString,
         RUNTIME: PropTypes.number,
         TIMESTEP: PropTypes.number,
         GWSTEP: PropTypes.number,
@@ -200,7 +200,7 @@ export const ModelControlPropTypes = PropTypes.shape({
         file_name: PropTypes.string,
         run_parameters: PropTypes.shape({
           time_variables: PropTypes.shape({
-            STARTDATE: PropTypes.instanceOf(Date),
+            STARTDATE: dateOrString,
             RUNTIME: PropTypes.number,
             TIMESTEP: PropTypes.number,
             GWSTEP: PropTypes.number,
