@@ -1,5 +1,10 @@
 import os
 import sys
+import threading
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from tethys_sdk.base import TethysAppBase, url_map_maker
 from tethys_sdk.app_settings import (
@@ -268,6 +273,40 @@ class Tribs(TethysAppBase):
         )
 
         return custom_settings
+
+    _engines = {}
+    _engines_lock = threading.Lock()
+
+    @classmethod
+    def get_persistent_store_database(cls, name, as_url=False, as_sessionmaker=False):
+        """
+        The engine, sessionmaker or URL of one of the app's databases, as in TethysAppBase, but with one engine for
+        each database that every caller shares, and no connection pool.
+
+        Tethys makes a new engine, with a pool of its own, on every call, and the views ask on every request.
+        Closing the session only returns its connection to that engine's pool, and nobody disposes of the engine,
+        so the connection stays open and idle until the garbage collector frees the engine. On a page that is
+        loaded over and over (a workflow step waiting for its job) they pile up until PostgreSQL refuses new
+        connections. Without a pool, a session's connection is closed when the session is.
+
+        Args:
+            name(str): Name of the PersistentStoreDatabaseSetting as defined in this file.
+            as_url(bool): Return the SQLAlchemy URL instead of the engine.
+            as_sessionmaker(bool): Return a sessionmaker bound to the engine.
+
+        Returns:
+            sqlalchemy.Engine, sessionmaker or sqlalchemy.URL; None when the setting has no service assigned.
+        """
+        url = super().get_persistent_store_database(name, as_url=True)
+        if url is None or (as_url and not as_sessionmaker):  # asked for both, Tethys returns the sessionmaker
+            return url
+
+        key = url.render_as_string(hide_password=False) if hasattr(url, 'render_as_string') else str(url)
+        with cls._engines_lock:
+            engine = cls._engines.get(key)
+            if engine is None:
+                engine = cls._engines[key] = create_engine(url, poolclass=NullPool)
+        return sessionmaker(bind=engine) if as_sessionmaker else engine
 
     @classmethod
     def get_job_executable_dir(cls):
