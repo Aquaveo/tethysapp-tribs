@@ -16,7 +16,7 @@ import Icon from "assets/Icon";
 import GenericFolder from 'assets/Generic_Folder.svg';
 import ToolWrench from 'assets/Tool_item.svg';
 import { BsSearch } from "react-icons/bs";
-import { matchesUUID } from "components/tree/propTypes";
+import { dateOrString, matchesUUID } from "components/tree/propTypes";
 
 const StyledTabs = styled(Tabs)`
   position: sticky;
@@ -339,7 +339,7 @@ WorkflowsModal.propTypes = {
       PropTypes.shape({
         id: matchesUUID,
         name: PropTypes.string,
-        date_created: PropTypes.instanceOf(Date),
+        date_created: dateOrString,
         status: PropTypes.oneOf(workflowConstants.WORKFLOW_STATUS),
         steps: PropTypes.array,
         output: PropTypes.array,

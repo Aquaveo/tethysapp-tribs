@@ -11,7 +11,7 @@ import ToolHistoryContinue from 'assets/tool_history_item_blue.svg';
 import ToolHistorySuccess from 'assets/tool_history_item_success.svg';
 import { BsFillGearFill } from "react-icons/bs";
 import { IconContext } from "react-icons";
-import { matchesUUID } from "components/tree/propTypes";
+import { dateOrString, matchesUUID } from "components/tree/propTypes";
 import { ConfirmDeleteModal } from "components/dialogs/ConfirmDeleteModal";
 import { useEffect, useState } from "react";
 
@@ -119,7 +119,7 @@ HistoryTreeItem.propTypes = {
   historyItem: PropTypes.shape({
     id: matchesUUID,
     name: PropTypes.string,
-    date_created: PropTypes.instanceOf(Date),
+    date_created: dateOrString,
     status: PropTypes.oneOf(workflowConstants.WORKFLOW_STATUS),
     steps: PropTypes.array,
     output: PropTypes.array,
