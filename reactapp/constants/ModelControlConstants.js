@@ -19,6 +19,12 @@ export const UNLOCKABLE_KEYS = {
     "Clear it to start the run at the start of the data.",
 };
 
+// Option cards that offer only some of their values. tRIBS has nine mesh options; the app supports reading a mesh
+// (1, what Generate TIN makes) and triangulating a points file (8). Decided with ASU, 2024-07-30.
+export const OFFERED_OPTION_VALUES = {
+  OPTMESHINPUT: [1, 8],
+};
+
 export const NON_RENDER_KEYS = [
   "INTSTORMMAX",
   "RAINSEARCH",
