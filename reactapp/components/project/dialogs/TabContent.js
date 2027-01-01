@@ -10,7 +10,9 @@ import FileSelect from "../forms/FileSelect";
 import * as ProjectConstants from 'constants/projectConstants.js';
 import * as UnitConstants from 'constants/unitConstants.js';
 import * as ToolTipConstants from "constants/tooltipConstants";
-import { NON_RENDER_KEYS, READ_ONLY_KEYS, UNLOCKABLE_KEYS } from "constants/ModelControlConstants";
+import {
+  NON_RENDER_KEYS, OFFERED_OPTION_VALUES, READ_ONLY_KEYS, UNLOCKABLE_KEYS,
+} from "constants/ModelControlConstants";
 
 export function getKeyNames(obj) {
   const keysWithObjects = Object.entries(obj)
@@ -69,6 +71,16 @@ function camelCaseToTitleCase(inputString) {
   return titleCaseString;
 }
 
+// The choices of an option card's select. A card listed in OFFERED_OPTION_VALUES offers only those values, and the
+// scenario's current value when it is another one (an imported model, say), so that opening the form does not blank it.
+export function getSelectOptions(keyName, currentValue) {
+  const offered = OFFERED_OPTION_VALUES[keyName];
+  const options = Object.entries(ProjectConstants[keyName])
+    .filter(([, value]) => !offered || offered.includes(value) || value === Number(currentValue))
+    .map(([constantName, value]) => ({ value, label: `${camelCaseToTitleCase(constantName)} (${value})` }));
+  return [{ value: "", label: 'Select an Option' }, ...options];
+}
+
 export function TabContent(
     keysWithObjects,
     values,
@@ -97,16 +109,7 @@ export function TabContent(
           label={getCapitalizedKey(nestedKeyName)}
           name={name}
           tooltip={ToolTipConstants[nestedKeyName]}
-          options={[
-            { value: "", label: 'Select an Option' },
-            ...Object.keys(ProjectConstants[nestedKeyName]).map((constantName) => {
-              const constantValue = ProjectConstants[nestedKeyName][constantName];
-              return {
-                value: constantValue,
-                label: `${camelCaseToTitleCase(constantName)} (${constantValue})`,
-              };
-            }),
-          ]}
+          options={getSelectOptions(nestedKeyName, firstValue)}
           readOnly={readOnlyInput}
         />
       );

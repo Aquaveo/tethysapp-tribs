@@ -1,5 +1,7 @@
 import { screen } from "@testing-library/react";
-import { TabContent, getKeyNames, getCapitalizedKey, groupByIdAndType, getDatasetTypeForId } from "./TabContent";
+import {
+  TabContent, getKeyNames, getCapitalizedKey, getSelectOptions, groupByIdAndType, getDatasetTypeForId,
+} from "./TabContent";
 import { serialized_project } from "config/tests/mocks/projectContext";
 import { renderWithForm } from "config/tests/renderWithForm";
 
@@ -25,6 +27,37 @@ describe("getKeyNames Function", () => {
     const keysWithObjects = getKeyNames(obj);
 
     expect(keysWithObjects).toEqual([]);
+  });
+});
+
+describe("getSelectOptions Function", () => {
+  it("Offers only the supported mesh options", () => {
+    expect(getSelectOptions("OPTMESHINPUT", 1)).toEqual([
+      { value: "", label: "Select an Option" },
+      { value: 1, label: "T Mesh (1)" },
+      { value: 8, label: "Point Triangulator (8)" },
+    ]);
+  });
+
+  it("Offers the same mesh options when the scenario has none", () => {
+    expect(getSelectOptions("OPTMESHINPUT", undefined).map((option) => option.value)).toEqual(["", 1, 8]);
+  });
+
+  it("Keeps a mesh option the scenario already has", () => {
+    expect(getSelectOptions("OPTMESHINPUT", 2)).toEqual([
+      { value: "", label: "Select an Option" },
+      { value: 1, label: "T Mesh (1)" },
+      { value: 2, label: "Points (2)" },
+      { value: 8, label: "Point Triangulator (8)" },
+    ]);
+  });
+
+  it("Keeps a current mesh option given as text", () => {
+    expect(getSelectOptions("OPTMESHINPUT", "9").map((option) => option.value)).toEqual(["", 1, 8, 9]);
+  });
+
+  it("Offers every value of a card with no restriction", () => {
+    expect(getSelectOptions("RAINSOURCE", 1).map((option) => option.value)).toEqual(["", 1, 2, 3]);
   });
 });
 
